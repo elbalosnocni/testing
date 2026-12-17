@@ -1,4 +1,4 @@
-/* llv-ui.js — giao diện nhập lịch của bộ phận (Excel bộ phận / Excel chung) + tiện ích Admin.
+/* llv-ui.js — bảng lịch nhiều tháng, gán hàng loạt, kiểm tra xuyên tháng, nhập từ Excel + tiện ích Admin.
  * Dùng các biến toàn cục của admin.html: $, post, msg, dept, password, adminPassword, API. */
 (function(){
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -8,18 +8,18 @@ const skey=k=>LLV.strip(k);
 function ym(){const m=$('month').value;if(!/^\d{4}-\d{2}$/.test(m))throw Error('Chọn tháng.');return {y:+m.slice(0,4),m:+m.slice(5,7),s:m};}
 
 async function loadCatalogAndMapping(){
-  const j=await post({action:'mapping_get',department:dept,password});
+  const j=await post(Object.assign({action:'mapping_get'},AUTH()));
   if(j.status!=='success')throw Error(j.message);
   S.catalog=j.shifts;S.saved=j.mappings||{};
 }
 function pad(n){return String(n).padStart(2,'0')}
 
 /* ---- 1. Chọn file → liệt kê sheet ---- */
-async function onFile(){
-  const f=$('file').files[0];if(!f)return;
+async function onFile(reuse){
+  const f=$('file').files[0];if(!f&&!(reuse===true&&S.buf))return;
   try{
-    const t=ym();S.submitted=false;$('diffBox').innerHTML='';$('publish').disabled=true;
-    S.buf=await f.arrayBuffer();
+    const t=ym();
+    if(reuse!==true)S.buf=await f.arrayBuffer();
     const wb=XLSX.read(S.buf,{type:'array',bookSheets:true});
     const hidden=(wb.Workbook&&wb.Workbook.Sheets)||[];
     S.sheets=wb.SheetNames.map((n,i)=>({name:n,hidden:!!(hidden[i]&&hidden[i].Hidden),score:LLV.sheetScore(n,t.y,t.m)}));
@@ -78,16 +78,16 @@ function renderColumns(notes){
 function collect(){
   const t=ym(),emps=[];S.symbols={};S.legend={};
   Object.entries(S.parsed).forEach(([n,r])=>{
-    r.employees.forEach(e=>emps.push({row:e.row,sheet:n,name:e.name,id:e.id,maChamCong:e.clock,dept:e.group,position:e.position,
+    r.employees.forEach(e=>emps.push({row:e.row,sheet:n,name:e.name,id:e.id,clock:e.clock,maChamCong:e.clock,group:e.group,cells:e.cells,dept:e.group,position:e.position,
       shifts:Object.fromEntries(Object.entries(e.cells).map(([d,k])=>[`${t.s}-${pad(d)}`,k]))}));
     Object.entries(r.symbols).forEach(([k,v])=>{(S.symbols[k]=S.symbols[k]||{raw:v.raw,count:0}).count+=v.count});
     Object.assign(S.legend,r.legend);
   });
-  S.emps=emps;S.sug=LLV.suggestMapping(S.symbols,S.legend,S.catalog);
+  S.xrows=emps;S.sug=LLV.suggestMapping(S.symbols,S.legend,S.catalog);
   const warn=[];
   if(LLV.looksLegacyFont(emps.map(e=>e.name)))warn.push('Tên nhân viên có vẻ dùng font VNI/TCVN cũ (ký tự lạ). Nên chuyển sang Unicode trước khi gửi.');
   const nodays=emps.filter(e=>!Object.keys(e.shifts).length).length;if(nodays)warn.push(nodays+' dòng không có ca nào.');
-  $('preview').innerHTML=`Đã đọc <b>${emps.length}</b> nhân viên, <b>${Object.keys(S.symbols).length}</b> ký hiệu ca khác nhau cho tháng ${t.s}. Bộ phận đăng nhập: <b>${esc(dept)}</b>.`+warn.map(w=>`<div class="text-amber-700">⚠ ${esc(w)}</div>`).join('');
+  $('preview').innerHTML=`Đã đọc <b>${emps.length}</b> nhân viên, <b>${Object.keys(S.symbols).length}</b> ký hiệu ca khác nhau cho tháng ${t.s}. Bộ phận đăng nhập: <b>${esc(LABEL())}</b>.`+warn.map(w=>`<div class="text-amber-700">⚠ ${esc(w)}</div>`).join('');
 }
 
 /* ---- 4. Bảng quy đổi ký hiệu → mã ca chung ---- */
@@ -109,7 +109,7 @@ function renderMapping(){
     const hint=lg?`<div class="text-xs text-slate-500">chú thích trong file: ${esc((lg.hours?lg.hours.replace('-','–')+' · ':'')+lg.text.slice(0,40))}</div>`:'';
     return `<tr class="border-b ${cls}" data-key="${esc(k)}"><td class="p-2 font-mono font-bold">${esc(S.symbols[k].raw)}</td><td class="p-2 text-right">${S.symbols[k].count}</td><td class="p-2"><select class="ms border rounded p-1 max-w-xs">${codeOptions(sel,sug)}</select>${hint}</td><td class="p-2 text-xs">${tag}</td></tr>`;
   }).join('');
-  $('mapBox').innerHTML=`<div class="text-sm font-semibold mb-1">Quy đổi ký hiệu của bộ phận → mã ca chung</div><p class="text-xs text-slate-600 mb-2">Lần đầu hãy kiểm tra từng dòng. Quy đổi được lưu cho bộ phận ${esc(dept)}; các tháng sau tự áp dụng, chỉ hỏi lại ký hiệu mới.</p><div class="overflow-auto" style="max-height:340px"><table class="w-full text-sm"><thead class="sticky top-0 bg-white"><tr class="text-left border-b"><th class="p-2">Ký hiệu trong file</th><th class="p-2 text-right">Số ô</th><th class="p-2">Mã ca chung</th><th class="p-2">Nguồn</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  $('mapBox').innerHTML=`<div class="text-sm font-semibold mb-1">Quy đổi ký hiệu của bộ phận → mã ca chung</div><p class="text-xs text-slate-600 mb-2">Lần đầu hãy kiểm tra từng dòng. Quy đổi được lưu cho bộ phận ${esc(LABEL())}; các tháng sau tự áp dụng, chỉ hỏi lại ký hiệu mới.</p><div class="overflow-auto" style="max-height:340px"><table class="w-full text-sm"><thead class="sticky top-0 bg-white"><tr class="text-left border-b"><th class="p-2">Ký hiệu trong file</th><th class="p-2 text-right">Số ô</th><th class="p-2">Mã ca chung</th><th class="p-2">Nguồn</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function readMapping(){
   const items=[],missing=[];
@@ -123,19 +123,7 @@ function readMapping(){
   return {items,missing};
 }
 
-/* ---- 5. Kiểm tra & so sánh → Công bố ---- */
-async function check(){
-  try{
-    if(!S.emps.length)throw Error('Chưa đọc file Excel.');
-    const t=ym(),m=readMapping();
-    if(m.missing.length)throw Error('Còn ký hiệu chưa chọn mã ca: '+m.missing.slice(0,8).join(', '));
-    if(m.items.length){const j=await post({action:'mapping_save',department:dept,password,items:m.items});if(j.status!=='success')throw Error(j.message);await loadCatalogAndMapping();S.sug=LLV.suggestMapping(S.symbols,S.legend,S.catalog);renderMapping();}
-    const mode=$('updMode').value;
-    const j=await post({action:'schedule_submit',department:dept,password,month:t.s,employees:S.emps,mode});
-    if(j.status!=='success'){if(j.code==='UNRESOLVED'){await loadCatalogAndMapping();renderMapping();}throw Error(j.message)}
-    S.submitted=true;S.lastDiff=j.diff;$('publish').disabled=false;renderDiff(j);ok(j.message);
-  }catch(e){bad(e.message)}
-}
+/* ---- So sánh ---- */
 function renderDiff(j){
   const d=j.diff,s=d.stats,nm=x=>x||'—';
   const rows=d.sample.map(c=>`<tr class="border-b"><td class="p-1">${esc(c.name)}</td><td class="p-1 text-slate-500">${esc(c.code)}</td><td class="p-1">${esc(c.date.slice(8)+'/'+c.date.slice(5,7))}</td><td class="p-1">${esc(nm(c.oldV))} → <b>${esc(c.newV||'bỏ ca')}</b></td></tr>`).join('');
@@ -145,33 +133,20 @@ function renderDiff(j){
   ${rows?`<div class="overflow-auto" style="max-height:240px"><table class="text-sm w-full"><thead><tr class="text-left border-b"><th class="p-1">Nhân viên</th><th class="p-1">Mã</th><th class="p-1">Ngày</th><th class="p-1">Thay đổi</th></tr></thead><tbody>${rows}</tbody></table></div>${d.moreChanges?`<div class="text-xs text-slate-500">…và ${d.moreChanges} thay đổi khác.</div>`:''}`:'<div class="text-sm text-slate-500">Không có thay đổi ca nào so với lịch đang công bố.</div>'}
   <div class="text-xs text-slate-500">Khớp danh sách nhân viên: ${j.matched}/${j.matched+j.unmatched}. Chỉ người đã bật thông báo và có thay đổi từ hôm nay trở đi mới được báo.</div></div>`;
 }
-async function publish(){
-  try{
-    if(!S.submitted)throw Error('Hãy bấm “Kiểm tra & so sánh” trước.');
-    const rm=S.lastDiff.stats.removedEmployees;
-    if(rm&&!confirm(`Chế độ “thay toàn bộ” sẽ GỠ ${rm} nhân viên không có trong file khỏi lịch tháng này. Tiếp tục?`))return;
-    if(!confirm('Công bố lịch này cho nhân viên xem và gửi thông báo cho người có thay đổi?'))return;
-    $('publish').disabled=true;
-    const j=await post({action:'department_approve',department:dept,password,month:ym().s});
-    if(j.status!=='success'){$('publish').disabled=false;throw Error(j.message)}
-    S.submitted=false;ok(j.message);
-  }catch(e){bad(e.message)}
-}
-
 /* ---- Mẫu Excel chung ---- */
 async function downloadTemplate(){
   try{
-    const t=ym(),j=await post({action:'dept_employees',department:dept,password,month:t.s});
+    const t=ym(),j=await post(Object.assign({action:'dept_employees',month:t.s},AUTH()));
     if(j.status!=='success')throw Error(j.message);
     const nd=LLV.daysIn(t.y,t.m),dow=['CN','T2','T3','T4','T5','T6','T7'];
     const head=['Mã NV','Mã chấm công','Họ tên','Chức vụ','Nhóm',...Array.from({length:nd},(_,i)=>i+1)];
     const wk=['','','','','',...Array.from({length:nd},(_,i)=>dow[new Date(t.y,t.m-1,i+1).getDay()])];
-    const data=[[`LỊCH LÀM VIỆC ${dept.toUpperCase()} — THÁNG ${pad(t.m)}/${t.y} (điền MÃ CA CHUNG ở sheet MA_CA, để trống nếu không làm)`],[],wk,head];
+    const data=[[`LỊCH LÀM VIỆC ${LABEL().toUpperCase()} — THÁNG ${pad(t.m)}/${t.y} (điền MÃ CA CHUNG ở sheet MA_CA, để trống nếu không làm)`],[],wk,head];
     (j.employees.length?j.employees:[{}]).forEach(e=>data.push([e.id||'',e.maChamCong||'',e.name||'',e.position||'',e.group||'']));
     const ws=XLSX.utils.aoa_to_sheet(data);ws['!cols']=[{wch:10},{wch:13},{wch:28},{wch:16},{wch:12},...Array(nd).fill({wch:5})];ws['!freeze']={xSplit:3,ySplit:4};
     const ref=XLSX.utils.aoa_to_sheet([['Mã ca','Tên ca','Bắt đầu','Kết thúc'],...j.shifts.map(s=>[s.code,s.name,s.start,s.end])]);ref['!cols']=[{wch:10},{wch:26},{wch:9},{wch:9}];
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'LICH');XLSX.utils.book_append_sheet(wb,ref,'MA_CA');
-    XLSX.writeFile(wb,`Mau_lich_${dept.replace(/\s+/g,'_')}_${t.s}.xlsx`);ok('Đã tạo mẫu với '+j.employees.length+' nhân viên của bộ phận.');
+    XLSX.writeFile(wb,`Mau_lich_${LABEL().replace(/\s+/g,'_')}_${t.s}.xlsx`);ok('Đã tạo mẫu với '+j.employees.length+' nhân viên của bộ phận.');
   }catch(e){bad(e.message)}
 }
 
@@ -193,10 +168,193 @@ async function importEmployees(){
 async function pushTest(){try{const j=await post({action:'admin_push_test',adminPassword,key:$('pushKey').value});j.status==='success'?ok(j.message):bad(j.message)}catch(e){bad(e.message)}}
 
 function setMode(m){S.mode=m;$('modeNote').textContent=m==='dept'?'Tải đúng file Excel bộ phận đang dùng (mọi bố cục). Hệ thống tự tìm bảng, cột và ký hiệu ca.':'Dùng mẫu Excel chung: điền mã ca chung (xem sheet MA_CA). Hệ thống đọc trực tiếp, không cần quy đổi.';$('tplBtn').style.display=m==='common'?'inline-block':'none';$('modeDept').className='px-3 py-1 rounded-lg border '+(m==='dept'?'bg-slate-800 text-white':'');$('modeCommon').className='px-3 py-1 rounded-lg border '+(m==='common'?'bg-slate-800 text-white':'')}
+/* ===== V3.1: bảng lịch nhiều tháng · gán hàng loạt · kiểm tra xuyên tháng ===== */
+const AUTH=()=>window.LLV_AUTH||{};
+const LABEL=()=>(S.ctx&&S.ctx.account.label)||window.LLV_LABEL||'';
+const sig=o=>Object.keys(o||{}).sort().map(k=>k+'='+o[k]).join('|');
+const WD=['CN','T2','T3','T4','T5','T6','T7'];
+Object.assign(S,{ctx:null,month:null,emps:[],draft:{},base:{prev:{},cur:{},next:{}},info:{},filter:{q:'',g:''},showNb:true,xrows:[]});
+
+function dirtyKeys(){return S.emps.map(e=>e.key).filter(k=>sig(S.draft[k])!==sig(S.base.cur[k]));}
+async function loadCtx(mo){
+  const j=await post(Object.assign({action:'sched_context',month:mo},AUTH()));
+  if(j.status!=='success')throw Error(j.message);
+  S.ctx=j;S.month=mo;S.catalog=j.shifts;S.info=LLVS.catalogInfo(j.shifts);S.emps=j.employees.slice();
+  S.base={prev:j.schedule[j.months.prev]||{},cur:j.schedule[mo]||{},next:j.schedule[j.months.next]||{}};
+  S.draft=JSON.parse(JSON.stringify(S.base.cur));S.emps.forEach(e=>{if(!S.draft[e.key])S.draft[e.key]={}});
+  S.submitted=false;$('publish').disabled=true;$('diffBox').innerHTML='';
+  $('acctInfo').innerHTML=`Tài khoản: <b>${esc(j.account.label)}</b> · phạm vi <b>${S.emps.length}</b> nhân viên`+(j.masterCount?'':' · <span class="text-amber-700">chưa có danh sách nhân viên (tab NHAN VIEN)</span>');
+  renderFilters();renderBulk();renderGrid();runChecks();
+}
+async function goMonth(mo){
+  if(!/^\d{4}-\d{2}$/.test(mo))return;
+  if(S.ctx&&dirtyKeys().length&&!confirm('Bảng lịch đang có '+dirtyKeys().length+' người chỉnh sửa chưa công bố. Chuyển tháng sẽ bỏ các chỉnh sửa này. Tiếp tục?')){$('month').value=S.month;return}
+  try{$('month').value=mo;ok('Đang tải lịch…');await loadCtx(mo);ok('Đã tải tháng '+mo+'.');if(S.buf)await onFile(true)}catch(e){bad(e.message)}
+}
+function shiftMo(d){return LLVS.addMonth($('month').value,d)}
+
+/* ---- Lọc ---- */
+function renderFilters(){
+  const vals=f=>[...new Set(S.emps.map(e=>e[f]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi'));
+  const grp=(lv,lab)=>{const v=vals(lv);return v.length?`<optgroup label="${lab}">${v.map(x=>`<option value="${lv}::${esc(x)}">${esc(x)}</option>`).join('')}</optgroup>`:''};
+  $('gFilter').innerHTML='<option value="">Tất cả nhân viên</option>'+grp('dept','Phòng ban')+grp('section','Bộ phận')+grp('leader','Tổ trưởng');
+  $('gFilter').value=S.filter.g;
+}
+function visible(){
+  const q=LLVS.nameKey(S.filter.q),g=S.filter.g;
+  return S.emps.map((e,i)=>({e,i})).filter(({e})=>{
+    if(g){const p=g.indexOf('::'),lv=g.slice(0,p),val=g.slice(p+2);if(LLVS.nameKey(e[lv])!==LLVS.nameKey(val))return false}
+    if(q&&!LLVS.nameKey(e.name+' '+e.id+' '+e.maChamCong).includes(q))return false;return true});
+}
+
+/* ---- Bảng lịch ---- */
+function cellHtml(code,cls,attrs){
+  const f=S.info[code],st=f&&f.color?` style="background:${esc(f.color)}"`:'';
+  const tip=f?` title="${esc(f.name)}${f.startTxt&&f.kind==='work'?' '+esc(f.startTxt)+'–'+esc(f.endTxt):''}"`:'';
+  return `<td class="${cls}${code&&!f?' bad':''}"${attrs||''}${st}${tip}>${esc(code||'')}</td>`;
+}
+function renderGrid(){
+  if(!S.ctx){$('gridBox').innerHTML='';return}
+  const ym=S.month,nd=LLVS.daysIn(ym),NB=S.showNb?7:0,pm=LLVS.addMonth(ym,-1),nm=LLVS.addMonth(ym,1),pd=LLVS.daysIn(pm);
+  const hd=(m,d,ro)=>{const ds=LLVS.dstr(m,d),w=LLVS.dow(ds);return `<th class="${ro?'ro':''} ${w===0||w===6?'we':''}">${d}<br><span>${WD[w]}</span></th>`};
+  let h1='<tr><th class="n" rowspan="2">Nhân viên</th>';
+  if(NB)h1+=`<th colspan="${NB}" class="ro">${pm.slice(5)}/${pm.slice(0,4)} ◀</th>`;
+  h1+=`<th colspan="${nd}" class="cur">THÁNG ${ym.slice(5)}/${ym.slice(0,4)}</th>`;
+  if(NB)h1+=`<th colspan="${NB}" class="ro">▶ ${nm.slice(5)}/${nm.slice(0,4)}</th>`;
+  h1+='</tr><tr>';
+  if(NB)for(let d=pd-NB+1;d<=pd;d++)h1+=hd(pm,d,true);
+  for(let d=1;d<=nd;d++)h1+=hd(ym,d,false);
+  if(NB)for(let d=1;d<=NB;d++)h1+=hd(nm,d,true);
+  h1+='</tr>';
+  const rows=visible();let body='';
+  rows.forEach(({e,i})=>{
+    const dr=S.draft[e.key]||{},bs=S.base.cur[e.key]||{},bp=S.base.prev[e.key]||{},bn=S.base.next[e.key]||{};
+    body+=`<tr><td class="n" title="${esc([e.section,e.leader].filter(Boolean).join(' · '))}"><b>${esc(e.name)}</b> <span class="text-slate-400">${esc(e.maChamCong||e.id)}</span>${e.extra?' <span class="text-amber-600">(ngoài DS)</span>':''}</td>`;
+    if(NB)for(let d=pd-NB+1;d<=pd;d++)body+=cellHtml(bp[LLVS.dstr(pm,d)],'ro');
+    for(let d=1;d<=nd;d++){const ds=LLVS.dstr(ym,d),c=dr[ds]||'',w=LLVS.dow(ds);body+=cellHtml(c,'c'+(c!==(bs[ds]||'')?' chg':'')+(w===0||w===6?' we':''),` data-i="${i}" data-d="${d}"`)}
+    if(NB)for(let d=1;d<=NB;d++)body+=cellHtml(bn[LLVS.dstr(nm,d)],'ro');
+    body+='</tr>';
+  });
+  $('gridBox').innerHTML=`<table class="lg"><thead>${h1}</thead><tbody>${body}</tbody></table>`;
+  $('gridInfo').textContent=`Hiển thị ${rows.length}/${S.emps.length} nhân viên · ${dirtyKeys().length} người đã chỉnh sửa (ô viền cam = khác lịch đã công bố)`;
+  const used=new Set();Object.values(S.draft).forEach(r=>Object.values(r).forEach(c=>used.add(c)));
+  $('legendBox').innerHTML=S.catalog.filter(s=>used.has(s.code)).map(s=>`<span class="inline-flex items-center gap-1 mr-3"><span style="background:${esc(s.color||'#e2e8f0')};padding:0 6px;border:1px solid #cbd5e1">${esc(s.code)}</span>${esc(s.name)}${S.info[s.code].kind==='work'?' '+esc(s.start)+'–'+esc(s.end):''}</span>`).join('');
+}
+function closeEditor(){const s=$('cellEd');if(s)s.remove()}
+function openEditor(td){
+  closeEditor();const e=S.emps[+td.dataset.i],ds=LLVS.dstr(S.month,+td.dataset.d),cur=(S.draft[e.key]||{})[ds]||'';
+  const sel=document.createElement('select');sel.id='cellEd';sel.size=Math.min(12,S.catalog.length+1);
+  sel.innerHTML='<option value="">(trống — không có ca)</option>'+S.catalog.map(s=>`<option value="${esc(s.code)}">${esc(s.code)} · ${esc(s.name)}${S.info[s.code].kind==='work'?' '+esc(s.start)+'–'+esc(s.end):''}</option>`).join('');
+  sel.value=cur;const r=td.getBoundingClientRect();
+  sel.style.cssText=`position:fixed;left:${Math.max(4,Math.min(r.left,innerWidth-230))}px;top:${Math.max(4,Math.min(r.bottom,innerHeight-sel.size*20-20))}px;z-index:60;min-width:210px;border:2px solid #334155;border-radius:8px;background:#fff;font-size:13px`;
+  sel.onchange=()=>{LLVS.applyBulk(S.draft,[e.key],[ds],sel.value,{});closeEditor();renderGrid();scheduleChecks()};
+  sel.onkeydown=ev=>{if(ev.key==='Escape')closeEditor()};sel.onblur=()=>setTimeout(closeEditor,150);
+  document.body.appendChild(sel);sel.focus();
+}
+
+/* ---- Gán hàng loạt ---- */
+const LV_LABEL={person:'Cá nhân (chọn tên)',leader:'Tổ trưởng',section:'Bộ phận',dept:'Phòng ban',filter:'Các dòng đang hiển thị (theo bộ lọc)'};
+function renderBulk(){
+  const lv=(S.ctx&&S.ctx.account.levels)||{person:true};
+  const opts=['person','leader','section','dept'].filter(x=>lv[x]).concat(['filter']);
+  const cur=$('bkLevel').value;
+  $('bkLevel').innerHTML=opts.map(x=>`<option value="${x}">${LV_LABEL[x]}</option>`).join('');if(opts.includes(cur))$('bkLevel').value=cur;
+  $('bkCode').innerHTML='<option value="">(xóa ca)</option>'+S.catalog.map(s=>`<option value="${esc(s.code)}">${esc(s.code)} · ${esc(s.name)}${S.info[s.code]&&S.info[s.code].kind==='work'?' '+esc(s.start)+'–'+esc(s.end):''}</option>`).join('');
+  fillBulkValues();showBulkDates();
+}
+function fillBulkValues(){
+  const lv=$('bkLevel').value;$('bkValsWrap').style.display=lv==='filter'?'none':'block';
+  let items=[];
+  if(lv==='person')items=S.emps.map(e=>({v:e.key,t:`${e.name} (${e.maChamCong||e.id})`}));
+  else if(lv!=='filter'){const c={};S.emps.forEach(e=>{if(e[lv])c[e[lv]]=(c[e[lv]]||0)+1});items=Object.keys(c).sort((a,b)=>a.localeCompare(b,'vi')).map(k=>({v:k,t:`${k} — ${c[k]} NV`}))}
+  $('bkVals').innerHTML=items.map(x=>`<option value="${esc(x.v)}">${esc(x.t)}</option>`).join('');
+}
+function showBulkDates(){const k=$('bkDates').value;$('bkWeek').style.display=k==='weekdays'?'flex':'none';$('bkRange').style.display=k==='range'?'flex':'none';$('bkList').style.display=k==='list'?'block':'none'}
+function applyBulkUi(){
+  try{
+    if(!S.ctx)throw Error('Chưa tải bảng lịch.');
+    const lv=$('bkLevel').value,vals=[...$('bkVals').selectedOptions].map(o=>o.value);
+    if(lv!=='filter'&&!vals.length)throw Error('Chọn ít nhất một '+LV_LABEL[lv].toLowerCase()+'.');
+    const keys=LLVS.selectTargets(S.emps,lv,vals,visible().map(x=>x.e.key));
+    if(!keys.length)throw Error('Không có nhân viên nào phù hợp.');
+    const kind=$('bkDates').value,opt={kind,days:[...$('bkWeek').querySelectorAll('input:checked')].map(i=>+i.value),from:+$('bkFrom').value||1,to:+$('bkTo').value||31,list:$('bkListTxt').value};
+    const dates=LLVS.pickDates(S.month,opt);if(!dates.length)throw Error('Chưa chọn ngày nào.');
+    const n=LLVS.applyBulk(S.draft,keys,dates,$('bkCode').value,{onlyEmpty:$('bkEmpty').checked});
+    renderGrid();scheduleChecks();ok(`Đã gán cho ${keys.length} nhân viên × ${dates.length} ngày: ${n} ô thay đổi. Chưa công bố — bấm “Kiểm tra & so sánh” khi xong.`);
+  }catch(e){bad(e.message)}
+}
+
+/* ---- Kiểm tra xuyên tháng ---- */
+let chkTimer=null;function scheduleChecks(){clearTimeout(chkTimer);chkTimer=setTimeout(runChecks,350)}
+function runChecks(){
+  if(!S.ctx)return;
+  const is=LLVS.computeChecks({ym:S.month,sched:{prev:S.base.prev,cur:S.draft,next:S.base.next},emps:S.emps,info:S.info,minRestH:+$('ckRest').value||11,maxStreak:+$('ckStreak').value||6,checkGaps:$('ckGap').checked});
+  const n=t=>is.filter(x=>x.type===t).length,lab={rest:'⏱ Nghỉ giữa ca',streak:'📅 Làm liên tục',gap:'▫ Chưa xếp ca'};
+  $('ckSummary').innerHTML=is.length?`<b>${is.length}</b> cảnh báo: nghỉ giữa ca ${n('rest')} · làm liên tục ${n('streak')} · chưa xếp ca ${n('gap')}`:'<span class="text-emerald-700">Không có cảnh báo (đã tính cả tháng trước và tháng sau).</span>';
+  $('ckList').innerHTML=is.slice(0,120).map(x=>`<li class="py-0.5 border-b"><span class="text-xs text-slate-500">${lab[x.type]}</span> <b>${esc(x.name)}</b> — ${esc(x.text)}</li>`).join('')+(is.length>120?`<li class="text-xs text-slate-500">…và ${is.length-120} cảnh báo khác</li>`:'');
+}
+
+/* ---- Đưa Excel vào bảng ---- */
+async function applyExcel(){
+  try{
+    if(!S.ctx)throw Error('Chưa tải bảng lịch.');if(!S.xrows.length)throw Error('Chưa đọc file Excel.');
+    const m=readMapping();if(m.missing.length)throw Error('Còn ký hiệu chưa chọn mã ca: '+m.missing.slice(0,8).join(', '));
+    if(m.items.length){const j=await post(Object.assign({action:'mapping_save',items:m.items},AUTH()));if(j.status!=='success')throw Error(j.message)}
+    await loadCatalogAndMapping();S.info=LLVS.catalogInfo(S.catalog);S.ctx.shifts=S.catalog;
+    const s2c={};Object.keys(S.symbols).forEach(k=>{const sv=S.saved[skey(k)];s2c[k]=sv&&sv.code!=='__IGNORE__'?sv.code:''});
+    const r=LLVS.overlayExcel(S.draft,S.emps,S.xrows,S.month,s2c,S.ctx.account.legacy);
+    renderBulk();renderGrid();runChecks();
+    ok(`Đã đưa ${r.applied} nhân viên (${r.cells} ô) từ Excel vào bảng lịch tháng ${S.month}.`+(r.extra?` ${r.extra} người ngoài danh sách được thêm.`:'')+(r.skipped.length?` ⛔ ${r.skipped.length} người NGOÀI PHẠM VI/không tìm thấy nên bị bỏ: ${r.skipped.slice(0,4).join(', ')}${r.skipped.length>4?'…':''}.`:'')+' Xem bảng bên dưới, chỉnh nếu cần rồi bấm “Kiểm tra & so sánh”.');
+    $('gridBox').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){bad(e.message)}
+}
+
+/* ---- Gửi so sánh & công bố ---- */
+async function submitDraft(){
+  try{
+    if(!S.ctx)throw Error('Chưa tải bảng lịch.');
+    const mode=$('updMode').value,dk=new Set(dirtyKeys());
+    const send=S.emps.filter(e=>mode==='replace'?(Object.keys(S.draft[e.key]||{}).length||Object.keys(S.base.cur[e.key]||{}).length):dk.has(e.key));
+    if(!send.length)throw Error(mode==='replace'?'Bảng lịch đang trống.':'Chưa có thay đổi nào so với lịch đã công bố.');
+    const employees=send.map((e,i)=>({row:i+1,name:e.name,id:e.id,maChamCong:e.maChamCong,dept:e.dept,position:e.position,shifts:Object.assign({},S.draft[e.key])}));
+    const j=await post(Object.assign({action:'schedule_submit',month:S.month,employees,mode,codes:true},AUTH()));
+    if(j.status!=='success')throw Error(j.message);
+    S.submitted=true;S.lastDiff=j.diff;$('publish').disabled=false;renderDiff(j);ok(j.message);
+  }catch(e){bad(e.message)}
+}
+async function publishDraft(){
+  try{
+    if(!S.submitted)throw Error('Hãy bấm “Kiểm tra & so sánh” trước.');
+    const rm=S.lastDiff.stats.removedEmployees;
+    if(rm&&!confirm(`Chế độ “thay toàn bộ” sẽ GỠ ${rm} nhân viên (trong phạm vi quyền) không có trong bảng khỏi lịch tháng này. Tiếp tục?`))return;
+    if(!confirm('Công bố lịch này cho nhân viên xem và gửi thông báo cho người có thay đổi?'))return;
+    $('publish').disabled=true;
+    const j=await post(Object.assign({action:'department_approve',month:S.month},AUTH()));
+    if(j.status!=='success'){$('publish').disabled=false;throw Error(j.message)}
+    ok(j.message);await loadCtx(S.month);
+  }catch(e){bad(e.message)}
+}
+
+function bindV31(){
+  $('month').onchange=()=>goMonth($('month').value);
+  $('mPrev').onclick=()=>goMonth(shiftMo(-1));$('mNext').onclick=()=>goMonth(shiftMo(1));
+  $('gFilter').onchange=()=>{S.filter.g=$('gFilter').value;renderGrid()};
+  $('gSearch').oninput=()=>{S.filter.q=$('gSearch').value;clearTimeout(S._ft);S._ft=setTimeout(renderGrid,200)};
+  $('gNb').onchange=()=>{S.showNb=$('gNb').checked;renderGrid()};
+  $('gridBox').onclick=ev=>{const td=ev.target.closest('td.c');if(td)openEditor(td)};
+  $('bkLevel').onchange=fillBulkValues;$('bkDates').onchange=showBulkDates;$('bkApply').onclick=applyBulkUi;
+  $('ckRun').onclick=runChecks;['ckRest','ckStreak','ckGap'].forEach(i=>$(i).onchange=runChecks);
+  $('applyX').onclick=applyExcel;$('check').onclick=submitDraft;$('publish').onclick=publishDraft;
+  $('resetDraft').onclick=()=>{if(S.ctx&&(!dirtyKeys().length||confirm('Bỏ mọi chỉnh sửa và quay về lịch đã công bố?'))){S.draft=JSON.parse(JSON.stringify(S.base.cur));S.emps.forEach(e=>{if(!S.draft[e.key])S.draft[e.key]={}});S.emps=S.emps.filter(e=>!e.extra);renderGrid();runChecks()}};
+}
+window.LLV_START=async function(){
+  try{const t=$('month').value;S.mode&&0;await loadCtx(t)}catch(e){bad(e.message)}
+};
+
 window.addEventListener('DOMContentLoaded',()=>{
-  $('file').onchange=onFile;$('month').onchange=()=>{if($('file').files[0])onFile()};
-  $('check').onclick=check;$('publish').onclick=publish;$('tplBtn').onclick=downloadTemplate;
+  $('file').onchange=()=>onFile();$('tplBtn').onclick=downloadTemplate;bindV31();
   $('modeDept').onclick=()=>setMode('dept');$('modeCommon').onclick=()=>setMode('common');setMode('dept');
   if($('empImport'))$('empImport').onclick=importEmployees;if($('pushTestBtn'))$('pushTestBtn').onclick=pushTest;
+  const st=document.createElement('style');st.textContent='.lg{border-collapse:collapse;font-size:11px}.lg th,.lg td{border:1px solid #e2e8f0;padding:1px 3px;text-align:center;white-space:nowrap;min-width:26px}.lg th{background:#f1f5f9;position:sticky;top:0;z-index:3}.lg th span{font-weight:400;color:#64748b}.lg th.n,.lg td.n{position:sticky;left:0;text-align:left;min-width:190px;background:#fff;z-index:4}.lg th.n{background:#f1f5f9;z-index:5}.lg td.ro,.lg th.ro{background:#f1f5f9;color:#94a3b8}.lg td.c{cursor:pointer}.lg td.c:hover{outline:2px solid #3b82f6;outline-offset:-2px}.lg td.chg{outline:2px solid #f59e0b;outline-offset:-2px}.lg td.we:not([style]){background:#fefce8}.lg td.bad{background:#fecaca}.lg th.cur{background:#dbeafe}';document.head.appendChild(st);
 });
 })();

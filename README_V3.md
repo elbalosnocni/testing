@@ -55,3 +55,30 @@ Nhận dạng đúng sheet và bảng của cả 12 bộ phận (kể cả file 
 - Giao diện `admin.html`/`index.html` mới: đã kiểm tra cú pháp và các id phần tử, bộ đọc Excel chạy trên dữ liệu thật, nhưng chưa mở trên trình duyệt thật.
 - Xác minh người đăng ký bằng 4 số cuối CCCD là mức bảo vệ vừa phải (giới hạn 8 lần sai/giờ cho mỗi mã). Nếu cần chặt hơn nên thêm mã PIN do nhân sự cấp.
 - `LICH_THANG` vẫn ghi lại toàn bộ tab mỗi lần công bố; nếu sau vài năm dữ liệu rất lớn nên lưu trữ các tháng cũ sang tab khác.
+
+---
+# Bổ sung V3.1 — bảng lịch nhiều tháng, gán hàng loạt, tài khoản phân quyền
+
+## Bảng lịch (admin.html → đăng nhập → "Lên lịch làm việc")
+- Bảng nhân viên × ngày của tháng đang chọn, kèm **7 ngày cuối tháng trước và 7 ngày đầu tháng sau** (xám, chỉ xem, lấy từ lịch đã công bố). Nút ◀ ▶ chuyển tháng.
+- File Excel nhập vào bảng ở mục "📥 Nhập từ file Excel" (chưa công bố ngay). Đổi tháng bằng ◀ ▶ thì file đang mở được đọc lại theo tháng mới nếu có sheet phù hợp.
+- Bấm vào ô để đổi ca. Ô viền cam = khác lịch đã công bố.
+- **Gán ca hàng loạt**: theo cá nhân (chọn nhiều tên), tổ trưởng, bộ phận, phòng ban hoặc "các dòng đang lọc"; chọn ca, và ngày (cả tháng / theo thứ / khoảng ngày / ngày cụ thể như `5,6,12-14`), tùy chọn chỉ gán vào ô trống.
+- **Kiểm tra xuyên các tháng** (tự chạy sau mỗi chỉnh sửa): nghỉ giữa hai ca ít hơn N giờ (mặc định 11, bắt được cả ca 3 ngày 30/11 rồi ca 1 ngày 1/12), làm liên tục quá N ngày (mặc định 6, tính cả sang tháng liền kề), ngày chưa xếp ca. Chỉ là cảnh báo, không chặn công bố.
+- Công bố: **Kiểm tra & so sánh** → **Công bố**. Mặc định chỉ gửi những người đã chỉnh sửa.
+
+## Tài khoản và phân quyền (Admin)
+Admin → "Tài khoản lên lịch & phân quyền": tạo tài khoản, chọn phạm vi được lên lịch: **phòng ban**, **bộ phận**, **tổ trưởng**, **cá nhân** (nhập mã), có thể cấp nhiều phạm vi cùng lúc.
+- Phạm vi lấy từ danh sách nhân viên (tab NHAN VIEN: Phongban, Bophan, Totruong). **Cần nhập danh sách này trước** thì tài khoản mới có người để lên lịch.
+- Tài khoản chỉ thấy và chỉ ghi được lịch của nhân viên trong phạm vi; máy chủ kiểm tra lại khi gửi và khi công bố, nên người ngoài phạm vi bị loại dù file Excel có chứa họ (có cảnh báo màu đỏ).
+- Cấp độ gán hàng loạt hiện ra theo quyền: phạm vi tổ trưởng → cá nhân + tổ trưởng; bộ phận → thêm bộ phận; phòng ban → đủ 4 cấp.
+- "Thay toàn bộ" chỉ thay lịch trong phạm vi của tài khoản, không đụng người khác.
+- Các tài khoản cùng "nhóm quy đổi" dùng chung bảng quy đổi ký hiệu Excel.
+- Đăng nhập bằng mật khẩu bộ phận (cách cũ) vẫn dùng được, phạm vi = cả bộ phận đó.
+- Sai mật khẩu quá 10 lần/giờ thì tài khoản bị khóa tạm.
+
+## Triển khai thêm
+Thay `Code.gs` (không cần chạy lại `setupSystem`; tab `TAI_KHOAN` tự tạo), tải thêm `llv-sched.js`, `llv-admin.js`, cập nhật `admin.html`, `llv-ui.js`, rồi Deploy phiên bản mới.
+
+## Đã thử / chưa thử (V3.1)
+Đã thử bằng mô phỏng: phân quyền 4 cấp, loại người ngoài phạm vi, replace chỉ trong phạm vi, tài khoản cũ, khóa khi sai mật khẩu, gán hàng loạt, cảnh báo xuyên tháng và luồng giao diện (đăng nhập → bảng → gán → so sánh → công bố → chuyển tháng) trên DOM giả. **Chưa mở trên trình duyệt thật**: kiểu dáng bảng (cột tên cố định, cuộn), hộp chọn ca khi bấm ô, và phần đọc Excel trong luồng mới nên bạn thử giúp trước khi giao cho bộ phận.

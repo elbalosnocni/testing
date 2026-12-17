@@ -19,7 +19,8 @@ const SH = {
   mapping: ['Bộ phận','Ký hiệu (chuẩn hóa)','Hiển thị gốc','Mã ca chung','Cập nhật lúc','Người cập nhật'],
   changes: ['Thời gian','Lô','Tháng','Bộ phận','Khóa NV','Mã NV','Mã chấm công','Họ tên','Ngày','Ca cũ','Ca mới','Ghi chú'],
   subs: ['ID băm','Khóa NV','Mã NV','Mã chấm công','Họ tên','Token FCM','Thiết bị','Tạo lúc','Lần cuối','Đang dùng'],
-  blob: ['ID','Thứ tự','Dữ liệu','Tạo lúc']
+  blob: ['ID','Thứ tự','Dữ liệu','Tạo lúc'],
+  accounts: ['Tên đăng nhập','Họ tên','Mật khẩu (băm)','Nhóm quy đổi','Quyền (JSON)','Đang dùng','Cập nhật lúc']
 };
 function doGet(e) {
   try {
@@ -47,6 +48,12 @@ function doPost(e) {
       case 'admin_save_shifts': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(saveShifts_(ss,b.shifts));
       case 'admin_save_calendar': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(saveCalendar_(ss,b.month,b.days,b.adminName||'ADMIN')); 
       case 'attendance_export': if(!isAdmin_(b.adminPassword)&&!isHr_(b.hrPassword))return out_(denied_());return out_(exportAttendance_(ss,b.month));
+      case 'account_login': return out_(accountLogin_(ss,b));
+      case 'sched_context': return out_(schedCtx_(ss,b));
+      case 'admin_list_accounts': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminListAccounts_(ss));
+      case 'admin_save_account': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminSaveAccount_(ss,b));
+      case 'admin_delete_account': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminDeleteAccount_(ss,b));
+      case 'admin_scope_options': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminScopeOptions_(ss));
       case 'mapping_get': return out_(mappingGet_(ss,b));
       case 'mapping_save': return out_(mappingSave_(ss,b));
       case 'dept_employees': return out_(deptEmployees_(ss,b));
@@ -63,12 +70,12 @@ function doPost(e) {
 function setupSystem(adminPassword, hrPassword){
   if(!adminPassword||String(adminPassword).length<10)throw new Error('Mật khẩu Admin phải có ít nhất 10 ký tự.');
   if(!hrPassword||String(hrPassword).length<10)throw new Error('Mật khẩu HR phải có ít nhất 10 ký tự.');
-  const ss=ss_(); Object.keys(SH).forEach(k=>ensure_(ss,({schedule:'LICH_THANG',submissions:'LICH_GUI_DUYET',shifts:'CA_KIP',depts:'BO_PHAN',audit:'NHAT_KY',attendance:'XUAT_CHAM_CONG',calendar:'LICH_NGAY',employees:'NHAN VIEN',mapping:'MA_CA_BO_PHAN',changes:'LICH_THAY_DOI',subs:'THUE_BAO',blob:'DU_LIEU_TAM'})[k],SH[k]));
+  const ss=ss_(); Object.keys(SH).forEach(k=>ensure_(ss,({schedule:'LICH_THANG',submissions:'LICH_GUI_DUYET',shifts:'CA_KIP',depts:'BO_PHAN',audit:'NHAT_KY',attendance:'XUAT_CHAM_CONG',calendar:'LICH_NGAY',employees:'NHAN VIEN',mapping:'MA_CA_BO_PHAN',changes:'LICH_THAY_DOI',subs:'THUE_BAO',blob:'DU_LIEU_TAM',accounts:'TAI_KHOAN'})[k],SH[k]));
   const props=PropertiesService.getScriptProperties();props.setProperty('ADMIN_PASSWORD_HASH',hash_(String(adminPassword)));props.setProperty('HR_PASSWORD_HASH',hash_(String(hrPassword)));
   const shift=ss.getSheetByName('CA_KIP');if(shift.getLastRow()<2)shift.getRange(2,1,6,6).setValues([
     ['C1','Ca 1','06:00','14:00','#dcfce7',true],['C2','Ca 2','14:00','22:00','#fef3c7',true],['C3','Ca 3','22:00','06:00','#fee2e2',true],['HC','Hành chính','08:00','17:00','#dbeafe',true],['OFF','Nghỉ','00:00','00:00','#e2e8f0',true],['AL','Nghỉ phép','00:00','00:00','#f3e8ff',true]
   ]);
-  Object.keys(SH).forEach(k=>{const n=({schedule:'LICH_THANG',submissions:'LICH_GUI_DUYET',shifts:'CA_KIP',depts:'BO_PHAN',audit:'NHAT_KY',attendance:'XUAT_CHAM_CONG',calendar:'LICH_NGAY',employees:'NHAN VIEN',mapping:'MA_CA_BO_PHAN',changes:'LICH_THAY_DOI',subs:'THUE_BAO',blob:'DU_LIEU_TAM'})[k];const s=ss.getSheetByName(n);s.setFrozenRows(1);s.getRange(1,1,1,s.getLastColumn()).setFontWeight('bold');});
+  Object.keys(SH).forEach(k=>{const n=({schedule:'LICH_THANG',submissions:'LICH_GUI_DUYET',shifts:'CA_KIP',depts:'BO_PHAN',audit:'NHAT_KY',attendance:'XUAT_CHAM_CONG',calendar:'LICH_NGAY',employees:'NHAN VIEN',mapping:'MA_CA_BO_PHAN',changes:'LICH_THAY_DOI',subs:'THUE_BAO',blob:'DU_LIEU_TAM',accounts:'TAI_KHOAN'})[k];const s=ss.getSheetByName(n);s.setFrozenRows(1);s.getRange(1,1,1,s.getLastColumn()).setFontWeight('bold');});
   addDefaultShifts();
   return 'Khởi tạo hoàn tất. Hãy thêm bộ phận và mật khẩu trong trang admin.html.';
 }
@@ -144,11 +151,11 @@ function ensureHourShift_(ss,hours){
   return code;
 }
 function mappingGet_(ss,b){
-  const dept=verifyDept_(ss,b.department,b.password);if(!dept)return {status:'error',message:'Xác thực bộ phận thất bại.'};
-  return {status:'success',department:dept,mappings:readMapping_(ss,dept),shifts:readShifts_(ss).filter(x=>x.active)};
+  const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại.'};
+  return {status:'success',department:au.mapGroup,mappings:readMapping_(ss,au.mapGroup),shifts:readShifts_(ss).filter(x=>x.active)};
 }
 function mappingSave_(ss,b){
-  const dept=verifyDept_(ss,b.department,b.password);if(!dept)return {status:'error',message:'Xác thực bộ phận thất bại.'};
+  const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại.'};const dept=au.mapGroup;
   if(!Array.isArray(b.items)||!b.items.length)return {status:'error',message:'Không có ký hiệu nào để lưu.'};
   return withLock_(()=>{
     const created=[],items=[];
@@ -183,9 +190,10 @@ function loadBlob_(ss,id){
 
 // ---------- Chuẩn hóa dữ liệu gửi lên → mã ca chung ----------
 /** Trả về {employees (ca đã đổi sang mã ca), unresolved:{khóa:{raw,count}}, errors, warnings, matched, unmatched} */
-function prepareEmployees_(ss,dept,month,list){
-  const shifts=readShifts_(ss),active=shifts.filter(x=>x.active),map=readMapping_(ss,dept);
-  const master=readMaster_(ss),idx=masterIndex_(master),out=[],errors=[],warnings=[],unresolved={},seen={};
+function prepareEmployees_(ss,au,month,list,opt){
+  opt=opt||{};const dept=au.mapGroup;
+  const shifts=readShifts_(ss),active=shifts.filter(x=>x.active),map=opt.codes?{}:readMapping_(ss,dept);
+  const master=readMaster_(ss),idx=masterIndex_(master),sets=scopeSets_(au.scopes),outOfScope=[],out=[],errors=[],warnings=[],unresolved={},seen={};
   const maxDay=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
   let matched=0,unmatched=0,badFont=0;
   list.forEach((e,i)=>{
@@ -193,9 +201,10 @@ function prepareEmployees_(ss,dept,month,list){
     const name=String(e.name||'').trim();if(!name){errors.push('Dòng '+(e.row||i+1)+' thiếu họ tên');return;}
     if(/[AEIOUY][ÃÕÙÛÖØÏÑÒ]/.test(name)&&name===name.toUpperCase())badFont++;
     const m=matchMaster_(idx,e,dept);
-    const rec={id:String(e.id||'').trim(),maChamCong:String(e.maChamCong||'').trim(),name:name,dept:String(e.dept||e.group||'').trim(),section:dept,position:String(e.position||'').trim(),shifts:{}};
+    if(!au.legacy&&(!m||!inScope_(sets,m))){outOfScope.push(name);return;}
+    const rec={id:String(e.id||'').trim(),maChamCong:String(e.maChamCong||'').trim(),name:name,dept:String(e.dept||e.group||'').trim(),section:au.legacy?dept:((m&&m.section)||dept),position:String(e.position||'').trim(),shifts:{}};
     if(m){matched++;rec.id=m.id||rec.id;rec.maChamCong=m.maChamCong||rec.maChamCong;rec.name=m.name;rec.position=rec.position||m.position;rec.dept=rec.dept||m.dept;
-      if(m.section&&nameKey_(m.section)!==nameKey_(dept))warnings.push(label+' thuộc bộ phận "'+m.section+'" trong danh sách nhân viên (đang đăng nhập "'+dept+'").');}
+      if(au.legacy&&m.section&&nameKey_(m.section)!==nameKey_(dept))warnings.push(label+' thuộc bộ phận "'+m.section+'" trong danh sách nhân viên (đang đăng nhập "'+dept+'").');}
     else{unmatched++;}
     if(!rec.id&&!rec.maChamCong&&!m){warnings.push(label+' không có mã và không tìm thấy theo tên — lịch được lưu theo tên, không gắn được thông báo.');}
     const ident=normCode_(rec.maChamCong||rec.id)||nameKey_(rec.name);
@@ -206,8 +215,9 @@ function prepareEmployees_(ss,dept,month,list){
       const raw=String(e.shifts[d]||'').trim();if(!raw)return;
       const mm=map[normalizeShiftKey_(raw)];
       if(mm&&mm.code==='__IGNORE__')return;
-      let sh=mm?active.find(x=>x.code===mm.code):null;
-      if(!sh&&!mm)sh=resolveShift_(raw,active);
+      let sh=null;
+      if(opt.codes)sh=active.find(x=>x.code===raw)||active.find(x=>x.code.toLowerCase()===raw.toLowerCase());
+      else{sh=mm?active.find(x=>x.code===mm.code):null;if(!sh&&!mm)sh=resolveShift_(raw,active);}
       if(!sh){const k=normalizeShiftKey_(raw);unresolved[k]=unresolved[k]||{raw:raw,count:0};unresolved[k].count++;return;}
       rec.shifts[d]=sh.code;
     });
@@ -220,24 +230,103 @@ function prepareEmployees_(ss,dept,month,list){
     seen[ident]={row:e.row||i+1,rec:rec};
     out.push(rec);
   });
+  if(outOfScope.length)warnings.unshift('⛔ '+outOfScope.length+' nhân viên NGOÀI PHẠM VI QUYỀN của tài khoản này nên KHÔNG được ghi: '+outOfScope.slice(0,5).join(', ')+(outOfScope.length>5?'…':'')+'.');
   if(badFont>=3)warnings.push('Có '+badFont+' tên dùng font VNI/TCVN cũ (hiện ký tự lạ). Nên đổi sang Unicode để tra cứu và thông báo đúng người.');
   if(master.length&&unmatched)warnings.push(unmatched+' nhân viên không có trong danh sách nhân viên (tab NHAN VIEN) — vẫn lưu lịch nhưng không gắn được thông báo.');
   if(!master.length)warnings.push('Tab NHAN VIEN đang trống nên chưa đối chiếu được mã nhân viên. Admin nên nhập danh sách nhân viên để người lao động đăng ký nhận thông báo.');
-  return {employees:out,unresolved,errors,warnings,matched,unmatched,total:list.length};
+  return {employees:out,unresolved,errors,warnings,matched,unmatched,outOfScope:outOfScope.length,total:list.length};
+}
+
+// ============================================================================
+// V3.1 — Tài khoản lên lịch có phân quyền · bảng lịch nhiều tháng
+// ============================================================================
+function shiftMonth_(mo,d){const dt=new Date(Number(mo.slice(0,4)),Number(mo.slice(5,7))-1+d,1);return dt.getFullYear()+'-'+pad2_(dt.getMonth()+1);}
+function readAccounts_(ss){
+  const s=ss.getSheetByName('TAI_KHOAN');if(!s||s.getLastRow()<2)return [];
+  return s.getDataRange().getValues().slice(1).map((r,i)=>{let sc=[];try{sc=JSON.parse(r[4]||'[]');}catch(e){}return {row:i+2,username:String(r[0]).trim(),name:String(r[1]||''),hash:String(r[2]||''),mapGroup:String(r[3]||''),scopes:Array.isArray(sc)?sc:[],active:r[5]!==false};}).filter(a=>a.username);
+}
+function accHash_(username,pw){return hash_('acc:'+String(username).toLowerCase()+'|'+String(pw));}
+/** Đăng nhập: tài khoản (username) hoặc bộ phận cũ (department). Trả về null nếu sai. */
+function authUser_(ss,b){
+  if(b.username){
+    const u=String(b.username).trim().toLowerCase(),cache=CacheService.getScriptCache(),k='acctry:'+u,n=Number(cache.get(k)||0);
+    if(n>=10)return null;
+    const a=readAccounts_(ss).filter(x=>x.username.toLowerCase()===u&&x.active)[0];
+    if(!a||a.hash!==accHash_(u,b.password)){cache.put(k,String(n+1),3600);return null;}
+    cache.remove(k);
+    return {legacy:false,owner:'u:'+u,username:u,label:a.name||u,mapGroup:a.mapGroup||u,scopes:a.scopes};
+  }
+  const dept=verifyDept_(ss,b.department,b.password);if(!dept)return null;
+  return {legacy:true,owner:dept,label:dept,mapGroup:dept,scopes:[{type:'section',values:[dept]}]};
+}
+/** Cấp độ lên lịch hàng loạt mà tài khoản được dùng (cá nhân luôn có). */
+function scopeLevels_(scopes){const t={};(scopes||[]).forEach(s=>{if(s.values&&s.values.length)t[s.type]=1;});return {person:true,leader:!!(t.leader||t.section||t.dept),section:!!(t.section||t.dept),dept:!!t.dept};}
+function scopeSets_(scopes){const o={person:{},leader:{},section:{},dept:{}};(scopes||[]).forEach(s=>(s.values||[]).forEach(v=>{if(o[s.type])o[s.type][s.type==='person'?normCode_(v):nameKey_(v)]=1;}));return o;}
+function inScope_(sets,m){return !!((m.id&&sets.person[normCode_(m.id)])||(m.maChamCong&&sets.person[normCode_(m.maChamCong)])||(m.leader&&sets.leader[nameKey_(m.leader)])||(m.section&&sets.section[nameKey_(m.section)])||(m.dept&&sets.dept[nameKey_(m.dept)]));}
+function scopeMasterKeys_(master,scopes){const sets=scopeSets_(scopes),out={};master.forEach(m=>{if(inScope_(sets,m))out[empKey_(m)]=m;});return out;}
+function normScopes_(sc){const types=['dept','section','leader','person'],out=[];(Array.isArray(sc)?sc:[]).forEach(x=>{if(types.indexOf(x.type)<0)return;const vals=[...new Set((x.values||[]).map(v=>String(v).trim()).filter(Boolean))];if(vals.length)out.push({type:x.type,values:vals});});return out;}
+
+/** Lịch đã công bố của nhiều tháng cho phạm vi của tài khoản. */
+function readPublishedMulti_(ss,months,au,scopeKeys){
+  const out={},emps={};months.forEach(m=>out[m]={});
+  const s=ss.getSheetByName('LICH_THANG');if(!s||s.getLastRow()<2)return {byMonth:out,emps:emps};
+  const shifts=readShifts_(ss);
+  s.getDataRange().getValues().slice(1).forEach(r=>{
+    const mo=month_(r[0]);if(!out[mo])return;
+    const key=String(r[2]||r[1]||r[3]).trim();
+    if(!(scopeKeys[key]||(au.legacy&&String(r[5]||'').trim()===au.mapGroup)))return;
+    if(!emps[key])emps[key]={key:key,id:String(r[1]||''),maChamCong:String(r[2]||''),name:String(r[3]||''),dept:String(r[4]||''),section:String(r[5]||''),position:String(r[6]||''),leader:''};
+    if(r[7]&&r[8])(out[mo][key]=out[mo][key]||{})[date_(r[7])]=codeOfValue_(r[8],shifts);
+  });
+  return {byMonth:out,emps:emps};
+}
+function readPublished_(ss,month,au,scopeKeys){
+  const p=readPublishedMulti_(ss,[month],au,scopeKeys),out={};
+  Object.keys(p.emps).forEach(k=>{out[k]={id:p.emps[k].id,maChamCong:p.emps[k].maChamCong,name:p.emps[k].name,shifts:p.byMonth[month][k]||{}};});
+  return out;
+}
+/** Bối cảnh cho bảng lịch: nhân viên trong phạm vi + lịch tháng trước/này/sau. */
+function schedCtx_(ss,b){
+  const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại (sai tài khoản/mật khẩu).'};
+  if(!validMonth_(b.month))return {status:'error',message:'Tháng không hợp lệ.'};
+  const pm=shiftMonth_(b.month,-1),nm=shiftMonth_(b.month,1),master=readMaster_(ss),sk=scopeMasterKeys_(master,au.scopes),pub=readPublishedMulti_(ss,[pm,b.month,nm],au,sk),emps={};
+  Object.keys(sk).forEach(k=>{const m=sk[k];emps[k]={key:k,id:m.id,maChamCong:m.maChamCong,name:m.name,position:m.position,dept:m.dept,section:m.section,leader:m.leader,inMaster:true};});
+  Object.keys(pub.emps).forEach(k=>{if(!emps[k])emps[k]=Object.assign({inMaster:false},pub.emps[k]);});
+  const list=Object.keys(emps).map(k=>emps[k]).sort((a,c)=>(a.section+'|'+a.dept+'|'+a.name).localeCompare(c.section+'|'+c.dept+'|'+c.name,'vi'));
+  return {status:'success',account:{label:au.label,legacy:au.legacy,mapGroup:au.mapGroup,levels:scopeLevels_(au.scopes)},months:{prev:pm,cur:b.month,next:nm},employees:list,schedule:pub.byMonth,shifts:readShifts_(ss).filter(x=>x.active),masterCount:master.length};
+}
+function accountLogin_(ss,b){const au=authUser_(ss,b);return au?{status:'success',label:au.label,legacy:au.legacy,levels:scopeLevels_(au.scopes)}:{status:'error',message:'Sai tài khoản hoặc mật khẩu.'};}
+
+// ---------- Quản lý tài khoản (Admin) ----------
+function adminListAccounts_(ss){return {status:'success',accounts:readAccounts_(ss).map(a=>({username:a.username,name:a.name,mapGroup:a.mapGroup,scopes:a.scopes,active:a.active}))};}
+function adminScopeOptions_(ss){
+  const master=readMaster_(ss),cnt=(f)=>{const o={};master.forEach(m=>{const v=String(m[f]||'').trim();if(v)o[v]=(o[v]||0)+1;});return Object.keys(o).sort((a,b)=>a.localeCompare(b,'vi')).map(k=>({value:k,count:o[k]}));};
+  return {status:'success',total:master.length,depts:cnt('dept'),sections:cnt('section'),leaders:cnt('leader')};
+}
+function adminSaveAccount_(ss,b){
+  const u=String(b.username||'').trim().toLowerCase();
+  if(!/^[a-z0-9._-]{3,30}$/.test(u))return {status:'error',message:'Tên đăng nhập 3–30 ký tự: chữ không dấu, số, . _ -'};
+  const scopes=normScopes_(b.scopes);if(!scopes.length)return {status:'error',message:'Chọn ít nhất một phạm vi (cá nhân, tổ trưởng, bộ phận hoặc phòng ban).'};
+  return withLock_(()=>{
+    const s=ensure_(ss,'TAI_KHOAN',SH.accounts),acc=readAccounts_(ss).filter(a=>a.username.toLowerCase()===u)[0];
+    let hash=acc?acc.hash:'';
+    if(b.password){if(String(b.password).length<8)return {status:'error',message:'Mật khẩu tối thiểu 8 ký tự.'};hash=accHash_(u,b.password);}
+    if(!hash)return {status:'error',message:'Tài khoản mới cần mật khẩu (tối thiểu 8 ký tự).'};
+    const row=[u,String(b.name||'').trim(),hash,String(b.mapGroup||'').trim()||u,JSON.stringify(scopes),b.active!==false,new Date()];
+    if(acc)s.getRange(acc.row,1,1,7).setValues([row]);else s.appendRow(row);
+    const master=readMaster_(ss),miss=[];
+    scopes.filter(x=>x.type==='person').forEach(x=>x.values.forEach(v=>{if(!master.some(m=>normCode_(m.id)===normCode_(v)||normCode_(m.maChamCong)===normCode_(v)))miss.push(v);}));
+    audit_(ss,'ADMIN','','LƯU TÀI KHOẢN LÊN LỊCH',u+' · '+scopes.map(x=>x.type+':'+x.values.length).join(', '));
+    return {status:'success',message:'Đã lưu tài khoản '+u+'.'+(miss.length?' Chưa thấy trong danh sách nhân viên: '+miss.slice(0,10).join(', ')+'.':'')};
+  });
+}
+function adminDeleteAccount_(ss,b){
+  const u=String(b.username||'').trim().toLowerCase();
+  return withLock_(()=>{const a=readAccounts_(ss).filter(x=>x.username.toLowerCase()===u)[0];if(!a)return {status:'error',message:'Không tìm thấy tài khoản.'};ss.getSheetByName('TAI_KHOAN').deleteRow(a.row);audit_(ss,'ADMIN','','XÓA TÀI KHOẢN LÊN LỊCH',u);return {status:'success',message:'Đã xóa tài khoản '+u+'.'};});
 }
 
 // ---------- Lịch đang công bố & so sánh ----------
 function codeOfValue_(v,shifts){const raw=String(v||'').trim();if(!raw)return '';const k=normalizeShiftKey_(raw);const s=shifts.find(x=>normalizeShiftKey_(x.code)===k||normalizeShiftKey_(x.name)===k);return s?s.code:raw;}
-function readPublished_(ss,month,dept){
-  const s=ss.getSheetByName('LICH_THANG'),out={};if(!s||s.getLastRow()<2)return out;const shifts=readShifts_(ss);
-  s.getDataRange().getValues().slice(1).forEach(r=>{
-    if(month_(r[0])!==month||String(r[5]||'').trim()!==dept)return;
-    const key=String(r[2]||r[1]||r[3]).trim();
-    if(!out[key])out[key]={id:String(r[1]||''),maChamCong:String(r[2]||''),name:String(r[3]||''),shifts:{}};
-    if(r[7]&&r[8])out[key].shifts[date_(r[7])]=codeOfValue_(r[8],shifts);
-  });
-  return out;
-}
 function diffSchedules_(oldMap,employees,mode){
   const changes=[],newEmployees=[],removed=[],seen={},st={employees:employees.length,newEmployees:0,removedEmployees:0,added:0,removedCells:0,changed:0,same:0};
   employees.forEach(e=>{
@@ -263,69 +352,73 @@ function diffSummary_(d,limit){
 
 // ---------- Gửi / duyệt / công bố ----------
 function submitSchedule_(ss,b){
-  const dept=verifyDept_(ss,b.department,b.password);if(!dept)return {status:'error',message:'Xác thực bộ phận thất bại.'};
+  const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại.'};
   if(!validMonth_(b.month))return {status:'error',message:'Tháng không hợp lệ.'};
   if(!Array.isArray(b.employees)||!b.employees.length)return {status:'error',message:'Chưa có danh sách nhân viên.'};
   const mode=b.mode==='replace'?'replace':'merge';
-  const prep=prepareEmployees_(ss,dept,b.month,b.employees);
+  const prep=prepareEmployees_(ss,au,b.month,b.employees,{codes:b.codes===true});
   const unresolvedKeys=Object.keys(prep.unresolved);
   if(unresolvedKeys.length)return {status:'error',code:'UNRESOLVED',message:'Còn '+unresolvedKeys.length+' ký hiệu chưa quy đổi sang mã ca chung: '+unresolvedKeys.slice(0,10).map(k=>prep.unresolved[k].raw).join(', ')+'.',unresolved:unresolvedKeys.map(k=>({key:k,raw:prep.unresolved[k].raw,count:prep.unresolved[k].count}))};
   if(prep.errors.length)return {status:'error',message:'Lịch chưa hợp lệ: '+prep.errors.slice(0,8).join('; ')};
-  if(!prep.employees.length)return {status:'error',message:'Không có nhân viên hợp lệ.'};
-  const diff=diffSchedules_(readPublished_(ss,b.month,dept),prep.employees,mode);
+  if(!prep.employees.length)return {status:'error',message:prep.outOfScope?'Không có nhân viên nào thuộc phạm vi quyền của tài khoản này ('+prep.outOfScope+' người bị loại).':'Không có nhân viên hợp lệ.'};
+  const sk=scopeMasterKeys_(readMaster_(ss),au.scopes),diff=diffSchedules_(readPublished_(ss,b.month,au,sk),prep.employees,mode);
   const s=ensure_(ss,'LICH_GUI_DUYET',SH.submissions),id=Utilities.getUuid(),now=new Date();
   withLock_(()=>{
     saveBlob_(ss,id,{employees:prep.employees,mode:mode});
-    s.appendRow([id,b.month,dept,dept,now,'Chờ bộ phận duyệt','BLOB:'+id,'','Chế độ: '+(mode==='replace'?'thay toàn bộ':'cập nhật theo nhân viên trong file')+' · '+prep.employees.length+' NV']);
-    audit_(ss,'BỘ PHẬN',dept,'GỬI LỊCH',b.month+' / '+prep.employees.length+' nhân viên / '+mode);
+    s.appendRow([id,b.month,au.owner,au.label,now,'Chờ bộ phận duyệt','BLOB:'+id,'','Chế độ: '+(mode==='replace'?'thay toàn bộ phạm vi':'cập nhật theo nhân viên trong file')+' · '+prep.employees.length+' NV']);
+    audit_(ss,'BỘ PHẬN',au.label,'GỬI LỊCH',b.month+' / '+prep.employees.length+' nhân viên / '+mode);
   });
-  return {status:'success',message:'Đã kiểm tra '+prep.employees.length+' nhân viên. Xem các thay đổi bên dưới rồi bấm Công bố.',submissionId:id,diff:diffSummary_(diff),warnings:prep.warnings,matched:prep.matched,unmatched:prep.unmatched};
+  return {status:'success',message:'Đã kiểm tra '+prep.employees.length+' nhân viên. Xem các thay đổi bên dưới rồi bấm Công bố.',submissionId:id,diff:diffSummary_(diff),warnings:prep.warnings,matched:prep.matched,unmatched:prep.unmatched,outOfScope:prep.outOfScope};
 }
 function approveDepartment_(ss,b){
-  const dept=verifyDept_(ss,b.department,b.password);if(!dept)return {status:'error',message:'Xác thực bộ phận thất bại.'};
+  const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại.'};
   if(!validMonth_(b.month))return {status:'error',message:'Tháng không hợp lệ.'};
   const s=ss.getSheetByName('LICH_GUI_DUYET');
   if(!s||s.getLastRow()<2)return {status:'error',message:'Chưa có lịch nào được gửi. Hãy đọc file Excel rồi bấm “Kiểm tra & so sánh” trước.'};
   const v=s.getDataRange().getValues(),wanted=String(b.month).slice(0,7),nd=x=>String(x||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('vi');
   let idx=-1;
-  for(let i=v.length-1;i>=1;i--){const st=String(v[i][5]||'').trim().toLocaleLowerCase('vi');if(month_(v[i][1])===wanted&&nd(v[i][2])===nd(dept)&&(st==='chờ bộ phận duyệt'||st==='chờ bộ phận xác nhận'||st==='chờ xác nhận'||st==='pending')){idx=i+1;break;}}
+  for(let i=v.length-1;i>=1;i--){const st=String(v[i][5]||'').trim().toLocaleLowerCase('vi');if(month_(v[i][1])===wanted&&nd(v[i][2])===nd(au.owner)&&(st==='chờ bộ phận duyệt'||st==='chờ bộ phận xác nhận'||st==='chờ xác nhận'||st==='pending')){idx=i+1;break;}}
   if(idx<0)return {status:'error',message:'Không có bản lịch đang chờ duyệt cho tháng '+wanted+'. Hãy bấm “Kiểm tra & so sánh” trước.'};
   const rec=v[idx-1];let payload;
   try{
     const ref=String(rec[6]||'');
     if(ref.indexOf('BLOB:')===0){payload=loadBlob_(ss,ref.slice(5));if(!payload)return {status:'error',message:'Dữ liệu tạm đã hết hạn. Hãy gửi kiểm tra lại.'};}
-    else{const prep=prepareEmployees_(ss,dept,wanted,JSON.parse(ref||'[]'));if(Object.keys(prep.unresolved).length||prep.errors.length)return {status:'error',message:'Bản chờ cũ không còn hợp lệ, hãy gửi kiểm tra lại.'};payload={employees:prep.employees,mode:'replace'};}
+    else{const prep=prepareEmployees_(ss,au,wanted,JSON.parse(ref||'[]'));if(Object.keys(prep.unresolved).length||prep.errors.length)return {status:'error',message:'Bản chờ cũ không còn hợp lệ, hãy gửi kiểm tra lại.'};payload={employees:prep.employees,mode:'replace'};}
   }catch(err){return {status:'error',message:'Dữ liệu lịch chờ bị lỗi: '+String(err.message||err)};}
   let res;
-  try{res=withLock_(()=>publishDept_(ss,wanted,dept,payload.employees,payload.mode,dept));}
+  try{res=withLock_(()=>publishSchedule_(ss,wanted,au,payload.employees,payload.mode));}
   catch(err){return {status:'error',message:'Không thể công bố lịch: '+String(err.message||err)};}
   if(res.rows<1)return {status:'error',message:'Không có ca hợp lệ để ghi cho tháng '+wanted+'. Lịch chưa được duyệt.'};
   s.getRange(idx,6).setValue('Đã duyệt bởi bộ phận');s.getRange(idx,8).setValue(new Date());s.getRange(idx,9).setValue('Đã ghi '+res.rows+' dòng · '+res.diff.stats.changed+' đổi ca, '+res.diff.stats.added+' thêm, '+res.diff.stats.removedCells+' bỏ · báo '+res.notify.sent+' thiết bị');
-  audit_(ss,'BỘ PHẬN',dept,'DUYỆT & CÔNG BỐ',wanted+' / '+res.rows+' dòng / '+res.diff.changes.length+' thay đổi');
-  return {status:'success',message:'Đã công bố lịch '+dept+' tháng '+wanted+' ('+res.rows+' dòng).'+(res.notify.sent?' Đã gửi thông báo tới '+res.notify.sent+' thiết bị.':''),rows:res.rows,diff:diffSummary_(res.diff,20),notify:res.notify};
+  audit_(ss,'BỘ PHẬN',au.label,'DUYỆT & CÔNG BỐ',wanted+' / '+res.rows+' dòng / '+res.diff.changes.length+' thay đổi');
+  return {status:'success',message:'Đã công bố lịch ('+au.label+') tháng '+wanted+' ('+res.rows+' dòng).'+(res.notify.sent?' Đã gửi thông báo tới '+res.notify.sent+' thiết bị.':''),rows:res.rows,diff:diffSummary_(res.diff,20),notify:res.notify};
 }
 /** mode 'merge': chỉ thay lịch của nhân viên có trong file; 'replace': thay toàn bộ lịch bộ phận trong tháng. */
-function publishDept_(ss,month,dept,employees,mode,actor){
-  const shifts=readShifts_(ss),now=new Date(),s=ensure_(ss,'LICH_THANG',SH.schedule);
-  const oldMap=readPublished_(ss,month,dept),diff=diffSchedules_(oldMap,employees,mode);
-  const rows=[];employees.forEach(e=>Object.keys(e.shifts||{}).forEach(d=>{if(e.shifts[d])rows.push([month,String(e.id||''),String(e.maChamCong||''),String(e.name||''),String(e.dept||''),dept,String(e.position||''),d,e.shifts[d],now,actor||dept]);}));
+/** mode 'merge': chỉ thay lịch của nhân viên có trong file; 'replace': thay toàn bộ lịch trong phạm vi quyền của tài khoản. */
+function publishSchedule_(ss,month,au,employees,mode){
+  const now=new Date(),s=ensure_(ss,'LICH_THANG',SH.schedule),master=readMaster_(ss),sk=scopeMasterKeys_(master,au.scopes);
+  if(!au.legacy){const sets=scopeSets_(au.scopes),idx=masterIndex_(master);employees=employees.filter(e=>{const m=matchMaster_(idx,e,au.mapGroup);return m&&inScope_(sets,m);});}
+  const oldMap=readPublished_(ss,month,au,sk),diff=diffSchedules_(oldMap,employees,mode);
+  const rows=[];employees.forEach(e=>Object.keys(e.shifts||{}).forEach(d=>{if(e.shifts[d])rows.push([month,String(e.id||''),String(e.maChamCong||''),String(e.name||''),String(e.dept||''),String(e.section||au.mapGroup),String(e.position||''),d,e.shifts[d],now,au.label]);}));
   if(!rows.length)return {rows:0,diff,notify:{sent:0}};
   const newKeys={};employees.forEach(e=>newKeys[empKey_(e)]=1);
   const v=s.getLastRow()>1?s.getDataRange().getValues():[],keep=[SH.schedule];
   for(let i=1;i<v.length;i++){
     const r=v[i].slice(0,SH.schedule.length);while(r.length<SH.schedule.length)r.push('');
-    const target=month_(r[0])===month&&String(r[5]||'').trim()===dept;
-    if(!target){keep.push(r);continue;}
-    const key=String(r[2]||r[1]||r[3]).trim();
-    if(mode!=='replace'&&!newKeys[key])keep.push(r); // giữ nguyên nhân viên không có trong file
+    const key=String(r[2]||r[1]||r[3]).trim();let target=false;
+    if(month_(r[0])===month){
+      if(au.legacy)target=String(r[5]||'').trim()===au.mapGroup&&(mode==='replace'||!!newKeys[key]);
+      else target=!!newKeys[key]||(mode==='replace'&&!!sk[key]);
+    }
+    if(!target)keep.push(r);
   }
   const all=keep.concat(rows);
   s.clearContents();s.getRange(1,1,all.length,SH.schedule.length).setValues(all);s.setFrozenRows(1);
   SpreadsheetApp.flush();
   const batch=Utilities.getUuid().slice(0,8);
-  writeChangeLog_(ss,batch,month,dept,diff,now);
+  writeChangeLog_(ss,batch,month,au.label,diff,now);
   let notify={sent:0,skipped:'chưa cấu hình thông báo'};
-  try{notify=notifyChanges_(ss,month,dept,diff,batch);}catch(err){notify={sent:0,error:String(err.message||err)};}
+  try{notify=notifyChanges_(ss,month,au.label,diff,batch);}catch(err){notify={sent:0,error:String(err.message||err)};}
   return {rows:rows.length,diff,notify,batch};
 }
 function writeChangeLog_(ss,batch,month,dept,diff,now){
@@ -455,10 +548,10 @@ function adminImportEmployees_(ss,b){
   });
 }
 function deptEmployees_(ss,b){
-  const dept=verifyDept_(ss,b.department,b.password);if(!dept)return {status:'error',message:'Xác thực bộ phận thất bại.'};
-  const k=nameKey_(dept);let list=readMaster_(ss).filter(m=>nameKey_(m.section)===k).map(m=>({id:m.id,maChamCong:m.maChamCong,name:m.name,position:m.position,group:m.dept}));
-  if(!list.length&&validMonth_(b.month)){const pub=readPublished_(ss,b.month,dept);list=Object.keys(pub).map(key=>({id:pub[key].id,maChamCong:pub[key].maChamCong,name:pub[key].name,position:'',group:''}));}
-  return {status:'success',department:dept,employees:list,shifts:readShifts_(ss).filter(x=>x.active)};
+  const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại.'};
+  const sk=scopeMasterKeys_(readMaster_(ss),au.scopes);let list=Object.keys(sk).map(k=>({id:sk[k].id,maChamCong:sk[k].maChamCong,name:sk[k].name,position:sk[k].position,group:sk[k].dept}));
+  if(!list.length&&validMonth_(b.month)){const pub=readPublished_(ss,b.month,au,sk);list=Object.keys(pub).map(key=>({id:pub[key].id,maChamCong:pub[key].maChamCong,name:pub[key].name,position:'',group:''}));}
+  return {status:'success',department:au.label,employees:list,shifts:readShifts_(ss).filter(x=>x.active)};
 }
 function addDefaultShifts(){
   // Chạy 1 lần trong trình soạn thảo để bổ sung các mã ca chung còn thiếu.
