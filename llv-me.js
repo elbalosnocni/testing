@@ -20,7 +20,7 @@ function renderPanel(changes){
     <div class="flex flex-wrap gap-2 items-end"><label class="text-sm">Mã nhân viên<input id="meCode" class="block border rounded-lg p-2 mt-1" autocomplete="off"></label><label class="text-sm">4 số cuối CCCD<input id="meLast4" inputmode="numeric" maxlength="4" class="block border rounded-lg p-2 mt-1 w-28" autocomplete="off"></label><button id="meGo" class="bg-blue-700 text-white rounded-lg px-4 py-2">Theo dõi</button></div><div id="meMsg" class="text-sm text-red-700"></div>`;
     $$('meGo').onclick=register;return;
   }
-  const seen=get('llv_seen')||'',unseen=(changes||[]).filter(c=>c.time>seen).length;
+  const seen=get('llv_seen')||'',ts=v=>{const t=new Date(v||0).getTime();return isNaN(t)?0:t},isNew=c=>ts(c.time)>ts(seen),unseen=(changes||[]).filter(isNew).length;
   let push='';
   if(pushAvailable&&pushSupported()){
     push=(Notification.permission==='granted'&&get('llv_push')==='1')?'<span class="text-emerald-700 text-sm">🔔 Đã bật thông báo trên thiết bị này</span>':'<button id="mePush" class="border rounded-lg px-3 py-1 text-sm">🔔 Bật thông báo trên thiết bị này</button>';
@@ -29,7 +29,7 @@ function renderPanel(changes){
   const list=(changes||[]).slice(0,30).map(c=>{
     const when=new Date(c.time),ws=isNaN(when)?'':when.toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     const txt=c.newV==='LỊCH MỚI'?'Đã công bố lịch tháng '+E(c.month.slice(5)+'/'+c.month.slice(0,4)):`Ngày <b>${E(c.date.slice(8)+'/'+c.date.slice(5,7))}</b>: ${shiftText(c.oldV)} → ${shiftText(c.newV)}`;
-    return `<li class="py-1 border-b text-sm ${c.time>seen?'bg-yellow-50':''}"><span class="text-xs text-slate-400">${E(ws)}</span> ${txt}</li>`}).join('');
+    return `<li class="py-1 border-b text-sm ${isNew(c)?'bg-yellow-50':''}"><span class="text-xs text-slate-400">${E(ws)}</span> ${txt}</li>`}).join('');
   p.innerHTML=`<div class="flex flex-wrap items-center gap-2"><div class="font-semibold">Lịch của ${E(me.name)}</div>${unseen?`<span class="bg-red-600 text-white text-xs rounded-full px-2 py-0.5">${unseen} thay đổi mới</span>`:''}
   <label class="text-sm ml-auto"><input type="checkbox" id="meOnly" ${onlyMine?'checked':''}> Chỉ hiện lịch của tôi</label><button id="meOut" class="text-xs text-slate-500 underline">Ngừng theo dõi</button></div>
   <div class="mt-1">${push}</div><div id="meMsg" class="text-sm text-red-700"></div>

@@ -61,6 +61,7 @@ function doPost(e) {
       case 'sub_token': return out_(subToken_(ss,b));
       case 'sub_unregister': return out_(subUnregister_(ss,b));
       case 'my_changes': return out_(myChanges_(ss,b));
+      case 'my_schedule': return out_(mySchedule_(ss,b));
       case 'admin_import_employees': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminImportEmployees_(ss,b));
       case 'admin_push_test': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminPushTest_(ss,b));
       default:return out_({status:'error',message:'Action không được hỗ trợ.'});
@@ -470,6 +471,16 @@ function subToken_(ss,b){
 function subUnregister_(ss,b){
   const sub=findSub_(ss,b.subId);if(!sub)return {status:'success'};
   const s=ss.getSheetByName('THUE_BAO');s.getRange(sub.row,6).setValue('');s.getRange(sub.row,10).setValue(false);return {status:'success',message:'Đã ngừng theo dõi.'};
+}
+/** Lịch của chính người đăng ký theo dõi (gọn, riêng tư): nhiều tháng liền nhau để vuốt xem. */
+function mySchedule_(ss,b){
+  const sub=findSub_(ss,b.subId);if(!sub)return {status:'error',code:'NO_SUB',message:'Phiên theo dõi không còn hiệu lực. Hãy đăng ký lại.'};
+  const months=(Array.isArray(b.months)?b.months:[b.month]).filter(validMonth_).slice(0,4);
+  if(!months.length)return {status:'error',message:'Tháng không hợp lệ.'};
+  const shifts=readShifts_(ss),out={},cal={};months.forEach(m=>{out[m]={};Object.assign(cal,calendarMap_(ss,m)||{});});
+  const s=ss.getSheetByName('LICH_THANG');
+  if(s&&s.getLastRow()>1)s.getDataRange().getValues().slice(1).forEach(r=>{const mo=month_(r[0]);if(!out[mo])return;if(String(r[2]||r[1]||r[3]).trim()!==sub.key)return;if(r[7]&&r[8])out[mo][date_(r[7])]=codeOfValue_(r[8],shifts);});
+  return {status:'success',employee:{name:sub.name,key:sub.key,id:sub.id,maChamCong:sub.maChamCong},schedule:out,shifts:shifts.filter(x=>x.active),calendarDays:cal,serverDate:today_()};
 }
 function myChanges_(ss,b){
   const sub=findSub_(ss,b.subId);if(!sub)return {status:'error',code:'NO_SUB',message:'Phiên theo dõi không còn hiệu lực.'};

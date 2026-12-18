@@ -82,3 +82,21 @@ Thay `Code.gs` (không cần chạy lại `setupSystem`; tab `TAI_KHOAN` tự t�
 
 ## Đã thử / chưa thử (V3.1)
 Đã thử bằng mô phỏng: phân quyền 4 cấp, loại người ngoài phạm vi, replace chỉ trong phạm vi, tài khoản cũ, khóa khi sai mật khẩu, gán hàng loạt, cảnh báo xuyên tháng và luồng giao diện (đăng nhập → bảng → gán → so sánh → công bố → chuyển tháng) trên DOM giả. **Chưa mở trên trình duyệt thật**: kiểu dáng bảng (cột tên cố định, cuộn), hộp chọn ca khi bấm ô, và phần đọc Excel trong luồng mới nên bạn thử giúp trước khi giao cho bộ phận.
+
+---
+# Bổ sung V3.2 — màn hình công nhân dạng lịch tháng
+
+`index.html` được thiết kế lại cho điện thoại, chỉ tập trung vào một việc: xem lịch làm việc của mình theo tháng.
+- **Lịch tháng dạng calendar** (tuần bắt đầu thứ Hai): mỗi ô có số ngày, mã ca tô màu, giờ làm (vd. 6h–14h); ngày nghỉ hiện "Nghỉ"; ngày lễ/nghỉ công ty có nhãn đỏ; hôm nay có vòng tròn xanh.
+- **Vuốt trái/phải** để sang tháng sau/tháng trước (cuộn dọc không bị tính là vuốt). Có nút ‹ › và phím ← → trên máy tính.
+- **Chọn năm/tháng/ngày**: bấm vào tiêu đề tháng → bảng chọn năm, 12 tháng và ô chọn ngày cụ thể.
+- **Nút "Hôm nay"** (sáng lên khi đang xem tháng khác) quay về tháng hiện tại và chọn đúng ngày hôm nay.
+- Chạm một ngày để xem chi tiết: tên ca, giờ, số giờ, ghi chú lễ, và ca đã đổi gần đây.
+- Chấm cam trên ngày vừa đổi và thanh "Lịch của bạn có N thay đổi mới"; bấm vào thông báo đẩy mở thẳng đúng tháng.
+- Lần đầu: nhập mã nhân viên + 4 số cuối CCCD (như V3). Nút ⚙: bật thông báo, xem lịch người khác (tìm theo tên/mã), đăng xuất.
+- Bảng lịch cả bộ phận kiểu cũ chuyển sang `bang.html` (có đường dẫn trong ⚙).
+- Máy chủ thêm `my_schedule`: chỉ trả lịch của chính người đăng ký, nhiều tháng một lần để vuốt mượt, nhẹ hơn tải cả bộ phận.
+- Sửa lỗi so sánh thời gian làm "thay đổi mới" không biến mất sau khi bấm đã xem.
+
+**Triển khai thêm:** thay `Code.gs` + Deploy phiên bản mới; tải lên `index.html`, `llv-cal.js`, `bang.html`, `llv-me.js`.
+**Đã thử bằng mô phỏng (22 bước):** đăng ký, lưới tháng, vuốt, Hôm nay, bảng chọn, đổi lịch → banner/chấm cam, xem người khác. **Chưa thử trên điện thoại thật** — nên kiểm tra cử chỉ vuốt, kích thước ô trên màn hình nhỏ và cuộn trang.
