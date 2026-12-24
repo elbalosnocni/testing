@@ -323,7 +323,7 @@ function accountLogin_(ss,b){const au=authUser_(ss,b);return au?{status:'success
 // ---------- Quản lý tài khoản (Admin) ----------
 function adminListAccounts_(ss){return {status:'success',accounts:readAccounts_(ss).map(a=>({username:a.username,name:a.name,mapGroup:a.mapGroup,scopes:a.scopes,active:a.active}))};}
 function adminScopeOptions_(ss){
-  const master=readMaster_(ss),cnt=(f)=>{const o={};master.forEach(m=>{const v=String(m[f]||'').trim();if(v)o[v]=(o[v]||0)+1;});return Object.keys(o).sort((a,b)=>a.localeCompare(b,'vi')).map(k=>({value:k,count:o[k]}));};
+  const master=readMaster_(ss),cnt=(f)=>{const o={};master.forEach(m=>{const v=String(m[f]||'').trim();if(v)o[v]=(o[v]||0)+1;});return Object.keys(o).sort((a,b)=>a.localeCompare(b,'vi')).map(k=>{const d={};master.forEach(m=>{if(String(m[f]||'').trim()===k){const p=m.dept||'(chưa có phòng ban)';d[p]=(d[p]||0)+1;}});return {value:k,count:o[k],depts:d};});};
   return {status:'success',total:master.length,depts:cnt('dept'),sections:cnt('section'),leaders:cnt('leader')};
 }
 function adminSaveAccount_(ss,b){

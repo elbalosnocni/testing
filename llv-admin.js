@@ -4,7 +4,24 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 let opts={depts:[],sections:[],leaders:[]},accounts=[];
 const TYPE_LABEL={dept:'Phòng ban',section:'Bộ phận',leader:'Tổ trưởng',person:'Cá nhân'};
 function fillSelect(id,list,selected){
-  $(id).innerHTML=list.map(o=>`<option value="${esc(o.value)}" ${selected.includes(o.value)?'selected':''}>${esc(o.value)} (${o.count})</option>`).join('');
+  const opt=(o,extra)=>`<option value="${esc(o.value)}" data-d="${esc(Object.keys(o.depts||{}).join('|'))}" ${selected.includes(o.value)?'selected':''}>${esc(o.value)} ${extra||'('+o.count+')'}</option>`;
+  if(id==='scDept'){$(id).innerHTML=list.map(o=>opt(o)).join('');return;}
+  const groups={},multi=[],other=[];
+  list.forEach(o=>{const d=Object.keys(o.depts||{});if(d.length===1)(groups[d[0]]=groups[d[0]]||[]).push(o);else(d.length?multi:other).push(o);});
+  const group=(label,items,fn)=>items.length?`<optgroup label="${esc(label)}">${items.map(fn||(o=>opt(o))).join('')}</optgroup>`:'';
+  $(id).innerHTML=Object.keys(groups).sort((x,y)=>x.localeCompare(y,'vi')).map(d=>group(d,groups[d])).join('')
+    +group('⚠ Có ở nhiều phòng ban (chọn là cấp tất cả)',multi,o=>opt(o,'— '+Object.entries(o.depts).map(([d,n])=>d+' ('+n+')').join(', ')))
+    +group('Khác',other);
+}
+/* Ô lọc chỉ để xem, không cấp quyền; mục đã chọn vẫn được giữ khi bị ẩn. */
+function deptFilter(){
+  let f=$('scFilter');
+  if(!f){f=document.createElement('select');f.id='scFilter';f.className='block border rounded-lg p-2 mb-2';$('scDept').closest('.grid').before(f);f.onchange=applyDeptFilter;}
+  const cur=f.value;f.innerHTML='<option value="">Xem bộ phận, tổ trưởng của: tất cả phòng ban</option>'+opts.depts.map(o=>`<option value="${esc(o.value)}">Chỉ xem phòng ban: ${esc(o.value)}</option>`).join('');f.value=cur;applyDeptFilter();
+}
+function applyDeptFilter(){
+  const d=$('scFilter').value;
+  ['scSection','scLeader'].forEach(id=>$(id).querySelectorAll('optgroup').forEach(g=>{let shown=0;g.querySelectorAll('option').forEach(o=>{o.hidden=!!d&&!o.dataset.d.split('|').includes(d);if(!o.hidden)shown++;});g.hidden=!shown;}));
 }
 function scopeVals(a,t){const s=(a.scopes||[]).find(x=>x.type===t);return s?s.values:[]}
 function fillForm(a){
@@ -12,6 +29,7 @@ function fillForm(a){
   $('acUser').value=a.username;$('acUser').disabled=!!a.username;$('acName').value=a.name;$('acPw').value='';$('acGroup').value=a.mapGroup&&a.mapGroup!==a.username?a.mapGroup:'';$('acActive').checked=a.active!==false;
   const known=(t,list)=>{const v=scopeVals(a,t),have=new Set(list.map(x=>x.value));return list.concat(v.filter(x=>!have.has(x)).map(x=>({value:x,count:0})))};
   fillSelect('scDept',known('dept',opts.depts),scopeVals(a,'dept'));fillSelect('scSection',known('section',opts.sections),scopeVals(a,'section'));fillSelect('scLeader',known('leader',opts.leaders),scopeVals(a,'leader'));
+  deptFilter();
   $('scPerson').value=scopeVals(a,'person').join('\n');
   $('acFormTitle').textContent=a.username?'Sửa tài khoản '+a.username:'Tạo tài khoản mới';
 }
