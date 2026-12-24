@@ -599,8 +599,9 @@ function adminImportEmployees_(ss,b){
 }
 function deptEmployees_(ss,b){
   const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại.'};
-  const sk=scopeMasterKeys_(readMaster_(ss),au.scopes);let list=Object.keys(sk).map(k=>({id:sk[k].id,maChamCong:sk[k].maChamCong,name:sk[k].name,position:sk[k].position,group:sk[k].dept}));
-  if(!list.length&&validMonth_(b.month)){const pub=readPublished_(ss,b.month,au,sk);list=Object.keys(pub).map(key=>({id:pub[key].id,maChamCong:pub[key].maChamCong,name:pub[key].name,position:'',group:''}));}
+  const sk=scopeMasterKeys_(readMaster_(ss),au.scopes);let list=Object.keys(sk).map(k=>({id:sk[k].id,maChamCong:sk[k].maChamCong,name:sk[k].name,position:sk[k].position,dept:sk[k].dept,section:sk[k].section,leader:sk[k].leader}));
+  if(!list.length&&validMonth_(b.month)){const pub=readPublished_(ss,b.month,au,sk);list=Object.keys(pub).map(key=>({id:pub[key].id,maChamCong:pub[key].maChamCong,name:pub[key].name,position:'',dept:'',section:'',leader:''}));}
+  const rank=positionRanks_(ss);list.forEach(e=>e.rank=rank[nameKey_(e.position)]||999);
   return {status:'success',department:au.label,employees:list,shifts:readShifts_(ss).filter(x=>x.active)};
 }
 function addDefaultShifts(){
@@ -739,4 +740,14 @@ function adminRemind_(ss,b){
   if(!items.length)return {status:'success',message:'Không ai trong nhóm này đăng ký nhận thông báo. Hãy dùng nút Chép tin nhắn.'};
   const sent=sendPushBatch_(ss,items).sent;audit_(ss,'ADMIN','','NHẮC GỬI LỊCH',b.month+' / '+sent+' thiết bị');
   return {status:'success',message:'Đã gửi tới '+sent+' thiết bị.'};
+}
+
+/* Sheet CAP_BAC: số nhỏ = chức vụ cao. Chức vụ mới được tự thêm với số gợi ý, sửa tay trên Sheet. */
+function defaultRank_(p){const t=String(p||'').toLowerCase();const R=[[/^(gd|tgd|ptgd|dgd)\b|director/,10],[/(vice|deputy|asst).*manager/,30],[/manager/,20],[/(vice|deputy|asst).*chief/,50],[/chief/,40],[/(asst|assistant|vice|deputy).*sup/,80],[/full sup/,60],[/sup/,70],[/section head|leader/,90],[/senior tech/,100],[/senior officer/,110],[/technician/,120],[/officer/,130],[/senior.*staff/,140],[/staff|toolkeeper|operator/,150],[/worker/,160]];const x=R.find(r=>r[0].test(t));return x?x[1]:999;}
+function positionRanks_(ss){
+  const s=ensure_(ss,'CAP_BAC',['Chức vụ','Thứ hạng (số nhỏ = cao hơn)']),map={};
+  if(s.getLastRow()>1)s.getRange(2,1,s.getLastRow()-1,2).getValues().forEach(r=>{const k=nameKey_(r[0]);if(k&&!map[k])map[k]=Number(r[1])||999;});
+  const add=[];readMaster_(ss).forEach(m=>{const k=nameKey_(m.position);if(k&&!map[k]){map[k]=defaultRank_(m.position);add.push([m.position,map[k]]);}});
+  if(add.length){add.sort((a,b)=>a[1]-b[1]);s.getRange(s.getLastRow()+1,1,add.length,2).setValues(add);}
+  return map;
 }
