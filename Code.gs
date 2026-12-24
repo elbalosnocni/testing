@@ -26,6 +26,8 @@ function doGet(e) {
   try {
     const p=(e&&e.parameter)||{}, ss=ss_();
     if(p.action==='schedule_get') return out_(getSchedule_(ss,p.month));
+    if(p.action==='schedule_people') return out_(schedulePeople_(ss,p.month));
+    if(p.action==='schedule_person') return out_(schedulePerson_(ss,p.months,p.key));
     if(p.action==='calendar_get') return out_(getCalendar_(ss,p.month));
     if(p.action==='submission_status') return out_(getStatus_(ss,p.month));
     if(p.action==='get_shifts') return out_({status:'success',shifts:readShifts_(ss)});
@@ -36,7 +38,9 @@ function doGet(e) {
 function doPost(e) {
   try {
     const b=JSON.parse((e&&e.postData&&e.postData.contents)||'{}'), ss=ss_();
+    if(/^admin_save_(shifts|calendar)$/.test(b.action))bumpVer_();
     switch(b.action){
+      case 'publish_undo': return out_(publishUndo_(ss,b));
       case 'dept_login': {const dept=verifyDept_(ss,b.department,b.password);return out_(dept?{status:'success',department:dept}:{status:'error',message:'Sai bộ phận hoặc mật khẩu.'});}
       case 'admin_login': return out_(isAdmin_(b.adminPassword)?{status:'success'}:{status:'error',message:'Mật khẩu Admin không đúng.'});
       case 'hr_login': return out_(isHr_(b.hrPassword)?{status:'success'}:{status:'error',message:'Mật khẩu HR không đúng.'});
@@ -66,7 +70,7 @@ function doPost(e) {
       case 'admin_push_test': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminPushTest_(ss,b));
       default:return out_({status:'error',message:'Action không được hỗ trợ.'});
     }
-  }catch(err){return out_({status:'error',message:String(err.message||err)});}
+  }catch(err){return out_({status:'error',code:err.code,message:String(err.message||err)});}
 }
 function setupSystem(adminPassword, hrPassword){
   if(!adminPassword||String(adminPassword).length<10)throw new Error('Mật khẩu Admin phải có ít nhất 10 ký tự.');
@@ -80,7 +84,17 @@ function setupSystem(adminPassword, hrPassword){
   addDefaultShifts();
   return 'Khởi tạo hoàn tất. Hãy thêm bộ phận và mật khẩu trong trang admin.html.';
 }
-function getSchedule_(ss,month){if(!validMonth_(month))return {status:'error',message:'Tháng không hợp lệ.'};const s=ss.getSheetByName('LICH_THANG'),m={};if(s&&s.getLastRow()>=2){const v=s.getDataRange().getValues();for(let i=1;i<v.length;i++){const r=v[i];if(month_(r[0])!==month)continue;const key=String(r[2]||r[1]||r[3]);if(!m[key])m[key]={id:String(r[1]||''),maChamCong:String(r[2]||''),name:String(r[3]||''),dept:String(r[4]||''),section:String(r[5]||''),position:String(r[6]||''),shifts:{}};if(r[7]&&r[8]&&!isBlankOffShift_(r[8]))m[key].shifts[date_(r[7])]=String(r[8]);}}return {status:'success',month,employees:Object.values(m),shifts:readShifts_(ss).filter(x=>x.active),calendarDays:calendarMap_(ss,month)};}
+function getSchedule_(ss,month){
+  if(!validMonth_(month))return {status:'error',message:'Tháng không hợp lệ.'};
+  const c=CacheService.getScriptCache(),k='sg:'+month+':'+(PropertiesService.getScriptProperties().getProperty('DATA_VER')||0),n=Number(c.get(k)||0);
+  if(n){const keys=Array.from({length:n},(_,i)=>k+':'+i),p=c.getAll(keys);if(keys.every(x=>p[x]))return JSON.parse(keys.map(x=>p[x]).join(''));}
+  const res=buildSchedule_(ss,month);
+  try{const t=JSON.stringify(res),p={};let i=0;for(;i*30000<t.length;i++)p[k+':'+i]=t.substr(i*30000,30000);p[k]=String(i);c.putAll(p,300);}catch(e){}
+  return res;
+}
+function schedulePeople_(ss,month){const r=getSchedule_(ss,month);if(r.status!=='success')return r;return {status:'success',employees:r.employees.map(e=>({id:e.id,maChamCong:e.maChamCong,name:e.name,section:e.section,dept:e.dept}))};}
+function schedulePerson_(ss,months,key){const out={status:'success',schedule:{},calendarDays:{},shifts:[]};for(const m of String(months||'').split(',').slice(0,4)){const r=getSchedule_(ss,m);if(r.status!=='success')return r;const e=r.employees.find(x=>String(x.maChamCong||x.id||x.name)===key);out.schedule[m]=e?e.shifts:{};Object.assign(out.calendarDays,r.calendarDays);out.shifts=r.shifts;}return out;}
+function buildSchedule_(ss,month){if(!validMonth_(month))return {status:'error',message:'Tháng không hợp lệ.'};const m={};{for(const r of monthRows_(ss,month)){const key=String(r[2]||r[1]||r[3]);if(!m[key])m[key]={id:String(r[1]||''),maChamCong:String(r[2]||''),name:String(r[3]||''),dept:String(r[4]||''),section:String(r[5]||''),position:String(r[6]||''),shifts:{}};if(r[7]&&r[8]&&!isBlankOffShift_(r[8]))m[key].shifts[date_(r[7])]=String(r[8]);}}return {status:'success',month,employees:Object.values(m),shifts:readShifts_(ss).filter(x=>x.active),calendarDays:calendarMap_(ss,month)};}
 function normalizeShiftKey_(value){return String(value==null?'':value).trim().toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');}
 function resolveShift_(value,shifts){
   const raw=normalizeShiftKey_(value);if(!raw)return null;
@@ -100,7 +114,15 @@ const SCRIPT_TZ_ = () => Session.getScriptTimeZone();
 const MAX_CELL_ = 45000;                 // Google Sheets giới hạn 50.000 ký tự/ô
 const NOTIFY_FROM_TODAY_ = true;         // chỉ báo thay đổi của ngày hôm nay trở đi
 
-function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(30000);try{return fn();}finally{lock.releaseLock();}}
+function withLock_(fn){const lock=LockService.getScriptLock();if(!lock.tryLock(25000)){const e=new Error('Hệ thống đang lưu lịch của bộ phận khác. Chưa có gì được ghi, vui lòng thử lại sau ít phút.');e.code='BUSY';throw e;}try{const r=fn();SpreadsheetApp.flush();return r;}finally{lock.releaseLock();}}
+/* Mỗi tháng một sheet LICH_yyyy-MM; tháng chưa có sheet riêng thì đọc từ LICH_THANG cũ. */
+function monthRows_(ss,month){let s=ss.getSheetByName('LICH_'+month);const own=!!s;if(!s)s=ss.getSheetByName('LICH_THANG');if(!s||s.getLastRow()<2)return [];const v=s.getRange(2,1,s.getLastRow()-1,SH.schedule.length).getValues();return v.filter(r=>r[0]!==''&&(own||month_(r[0])===month));}
+function writeMonth_(ss,month,rows){const name='LICH_'+month,s=ss.getSheetByName(name)||ss.insertSheet(name),n=SH.schedule.length,all=[SH.schedule].concat(rows),old=s.getLastRow();
+  if(s.getMaxRows()<all.length)s.insertRowsAfter(s.getMaxRows(),all.length-s.getMaxRows());
+  [[1,3],[8,2]].forEach(c=>s.getRange(1,c[0],all.length,c[1]).setNumberFormat('@'));
+  s.getRange(1,1,all.length,n).setValues(all);if(old>all.length)s.getRange(all.length+1,1,old-all.length,n).clearContent();s.setFrozenRows(1);}
+function bumpVer_(){PropertiesService.getScriptProperties().setProperty('DATA_VER',String(Date.now()));}
+function rowKey_(r){return String(r[2]||r[1]||r[3]).trim();}
 function normCode_(v){let s=String(v==null?'':v).replace(/\s+/g,'').toUpperCase();if(/^\d+$/.test(s))s=s.replace(/^0+(?=\d)/,'');return s;}
 function nameKey_(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();}
 function pad2_(n){return (n<10?'0':'')+n;}
@@ -270,15 +292,13 @@ function normScopes_(sc){const types=['dept','section','leader','person'],out=[]
 /** Lịch đã công bố của nhiều tháng cho phạm vi của tài khoản. */
 function readPublishedMulti_(ss,months,au,scopeKeys){
   const out={},emps={};months.forEach(m=>out[m]={});
-  const s=ss.getSheetByName('LICH_THANG');if(!s||s.getLastRow()<2)return {byMonth:out,emps:emps};
   const shifts=readShifts_(ss);
-  s.getDataRange().getValues().slice(1).forEach(r=>{
-    const mo=month_(r[0]);if(!out[mo])return;
+  months.forEach(mo=>monthRows_(ss,mo).forEach(r=>{
     const key=String(r[2]||r[1]||r[3]).trim();
     if(!(scopeKeys[key]||(au.legacy&&String(r[5]||'').trim()===au.mapGroup)))return;
     if(!emps[key])emps[key]={key:key,id:String(r[1]||''),maChamCong:String(r[2]||''),name:String(r[3]||''),dept:String(r[4]||''),section:String(r[5]||''),position:String(r[6]||''),leader:''};
     if(r[7]&&r[8])(out[mo][key]=out[mo][key]||{})[date_(r[7])]=codeOfValue_(r[8],shifts);
-  });
+  }));
   return {byMonth:out,emps:emps};
 }
 function readPublished_(ss,month,au,scopeKeys){
@@ -387,8 +407,10 @@ function approveDepartment_(ss,b){
     else{const prep=prepareEmployees_(ss,au,wanted,JSON.parse(ref||'[]'));if(Object.keys(prep.unresolved).length||prep.errors.length)return {status:'error',message:'Bản chờ cũ không còn hợp lệ, hãy gửi kiểm tra lại.'};payload={employees:prep.employees,mode:'replace'};}
   }catch(err){return {status:'error',message:'Dữ liệu lịch chờ bị lỗi: '+String(err.message||err)};}
   let res;
-  try{res=withLock_(()=>publishSchedule_(ss,wanted,au,payload.employees,payload.mode));}
-  catch(err){return {status:'error',message:'Không thể công bố lịch: '+String(err.message||err)};}
+  try{res=withLock_(()=>{if(String(s.getRange(idx,6).getValue()).indexOf('Đã duyệt')===0)return null;const r=publishSchedule_(ss,wanted,au,payload.employees,payload.mode);if(r.rows)s.getRange(idx,6).setValue('Đã duyệt bởi bộ phận');return r;});}
+  catch(err){return {status:'error',code:err.code,message:'Không thể công bố lịch: '+String(err.message||err)};}
+  if(!res)return {status:'success',message:'Lịch này đã được công bố rồi.'};
+  if(res.rows>0){try{res.notify=notifyChanges_(ss,wanted,au.label,res.diff,res.batch);}catch(e){res.notify={sent:0,error:String(e.message||e)};}}
   if(res.rows<1)return {status:'error',message:'Không có ca hợp lệ để ghi cho tháng '+wanted+'. Lịch chưa được duyệt.'};
   s.getRange(idx,6).setValue('Đã duyệt bởi bộ phận');s.getRange(idx,8).setValue(new Date());s.getRange(idx,9).setValue('Đã ghi '+res.rows+' dòng · '+res.diff.stats.changed+' đổi ca, '+res.diff.stats.added+' thêm, '+res.diff.stats.removedCells+' bỏ · báo '+res.notify.sent+' thiết bị');
   audit_(ss,'BỘ PHẬN',au.label,'DUYỆT & CÔNG BỐ',wanted+' / '+res.rows+' dòng / '+res.diff.changes.length+' thay đổi');
@@ -396,14 +418,31 @@ function approveDepartment_(ss,b){
 }
 /** mode 'merge': chỉ thay lịch của nhân viên có trong file; 'replace': thay toàn bộ lịch bộ phận trong tháng. */
 /** mode 'merge': chỉ thay lịch của nhân viên có trong file; 'replace': thay toàn bộ lịch trong phạm vi quyền của tài khoản. */
+function publishUndo_(ss,b){
+  const au=authUser_(ss,b);if(!au)return {status:'error',message:'Xác thực thất bại.'};
+  if(!validMonth_(b.month))return {status:'error',message:'Tháng không hợp lệ.'};
+  const month=b.month,prop=PropertiesService.getScriptProperties(),pk='UNDO:'+au.owner+':'+month;let diff,batch;
+  const res=withLock_(()=>{
+    const id=prop.getProperty(pk),u=id&&loadBlob_(ss,id);if(!u)return {status:'error',message:'Không có lần công bố nào để hoàn tác.'};
+    const keys={};u.keys.forEach(k=>keys[k]=1);const now=monthRows_(ss,month),mine=now.filter(r=>keys[rowKey_(r)]);
+    if(mine.some(r=>Math.abs(new Date(r[9]).getTime()-u.stamp)>2000))return {status:'error',message:'Lịch đã được cập nhật sau lần công bố này nên không thể hoàn tác tự động.'};
+    writeMonth_(ss,month,now.filter(r=>!keys[rowKey_(r)]).concat(u.rows.map(r=>{if(r[9])r[9]=new Date(r[9]);return r;})));
+    prop.deleteProperty(pk);bumpVer_();
+    diff={changes:u.changes.map(c=>Object.assign({},c,{oldV:c.newV,newV:c.oldV})),newEmployees:[]};batch=Utilities.getUuid().slice(0,8);
+    writeChangeLog_(ss,batch,month,au.label,diff,new Date());audit_(ss,'BỘ PHẬN',au.label,'HOÀN TÁC CÔNG BỐ',month);
+    return {status:'success',message:'Đã hoàn tác lần công bố gần nhất của tháng '+month+'.'};
+  });
+  if(diff)try{notifyChanges_(ss,month,au.label,diff,batch);}catch(e){}
+  return res;
+}
 function publishSchedule_(ss,month,au,employees,mode){
-  const now=new Date(),s=ensure_(ss,'LICH_THANG',SH.schedule),master=readMaster_(ss),sk=scopeMasterKeys_(master,au.scopes);
+  const now=new Date(),master=readMaster_(ss),sk=scopeMasterKeys_(master,au.scopes);
   if(!au.legacy){const sets=scopeSets_(au.scopes),idx=masterIndex_(master);employees=employees.filter(e=>{const m=matchMaster_(idx,e,au.mapGroup);return m&&inScope_(sets,m);});}
   const oldMap=readPublished_(ss,month,au,sk),diff=diffSchedules_(oldMap,employees,mode);
   const rows=[];employees.forEach(e=>Object.keys(e.shifts||{}).forEach(d=>{if(e.shifts[d])rows.push([month,String(e.id||''),String(e.maChamCong||''),String(e.name||''),String(e.dept||''),String(e.section||au.mapGroup),String(e.position||''),d,e.shifts[d],now,au.label]);}));
   if(!rows.length)return {rows:0,diff,notify:{sent:0}};
   const newKeys={};employees.forEach(e=>newKeys[empKey_(e)]=1);
-  const v=s.getLastRow()>1?s.getDataRange().getValues():[],keep=[SH.schedule];
+  const v=[SH.schedule].concat(monthRows_(ss,month)),keep=[],removed=[];
   for(let i=1;i<v.length;i++){
     const r=v[i].slice(0,SH.schedule.length);while(r.length<SH.schedule.length)r.push('');
     const key=String(r[2]||r[1]||r[3]).trim();let target=false;
@@ -411,16 +450,15 @@ function publishSchedule_(ss,month,au,employees,mode){
       if(au.legacy)target=String(r[5]||'').trim()===au.mapGroup&&(mode==='replace'||!!newKeys[key]);
       else target=!!newKeys[key]||(mode==='replace'&&!!sk[key]);
     }
-    if(!target)keep.push(r);
+    if(target)removed.push(r);else keep.push(r);
   }
-  const all=keep.concat(rows);
-  s.clearContents();s.getRange(1,1,all.length,SH.schedule.length).setValues(all);s.setFrozenRows(1);
-  SpreadsheetApp.flush();
+  const undoId=Utilities.getUuid(),keys={};removed.concat(rows).forEach(r=>keys[rowKey_(r)]=1);
+  saveBlob_(ss,undoId,{keys:Object.keys(keys),stamp:now.getTime(),label:au.label,changes:diff.changes,rows:removed.map(r=>{const x=r.slice();x[0]=month_(x[0]);x[7]=date_(x[7]);return x;})});
+  writeMonth_(ss,month,keep.concat(rows));
+  PropertiesService.getScriptProperties().setProperty('UNDO:'+au.owner+':'+month,undoId);bumpVer_();
   const batch=Utilities.getUuid().slice(0,8);
   writeChangeLog_(ss,batch,month,au.label,diff,now);
-  let notify={sent:0,skipped:'chưa cấu hình thông báo'};
-  try{notify=notifyChanges_(ss,month,au.label,diff,batch);}catch(err){notify={sent:0,error:String(err.message||err)};}
-  return {rows:rows.length,diff,notify,batch};
+  return {rows:rows.length,diff,batch};
 }
 function writeChangeLog_(ss,batch,month,dept,diff,now){
   const rows=[];
@@ -478,8 +516,7 @@ function mySchedule_(ss,b){
   const months=(Array.isArray(b.months)?b.months:[b.month]).filter(validMonth_).slice(0,4);
   if(!months.length)return {status:'error',message:'Tháng không hợp lệ.'};
   const shifts=readShifts_(ss),out={},cal={};months.forEach(m=>{out[m]={};Object.assign(cal,calendarMap_(ss,m)||{});});
-  const s=ss.getSheetByName('LICH_THANG');
-  if(s&&s.getLastRow()>1)s.getDataRange().getValues().slice(1).forEach(r=>{const mo=month_(r[0]);if(!out[mo])return;if(String(r[2]||r[1]||r[3]).trim()!==sub.key)return;if(r[7]&&r[8])out[mo][date_(r[7])]=codeOfValue_(r[8],shifts);});
+  months.forEach(mo=>monthRows_(ss,mo).forEach(r=>{if(String(r[2]||r[1]||r[3]).trim()!==sub.key)return;if(r[7]&&r[8])out[mo][date_(r[7])]=codeOfValue_(r[8],shifts);}));
   return {status:'success',employee:{name:sub.name,key:sub.key,id:sub.id,maChamCong:sub.maChamCong},schedule:out,shifts:shifts.filter(x=>x.active),calendarDays:cal,serverDate:today_()};
 }
 function myChanges_(ss,b){
@@ -672,7 +709,9 @@ function audit_(ss,role,dept,action,detail){ensure_(ss,'NHAT_KY',SH.audit).appen
 function ss_(){return SpreadsheetApp.openById(SPREADSHEET_ID)}
 function ensure_(ss,name,headers){let s=ss.getSheetByName(name);if(!s)s=ss.insertSheet(name);if(s.getLastRow()===0||s.getRange(1,1).getValue()===''){s.getRange(1,1,1,headers.length).setValues([headers]);}else{const current=s.getRange(1,1,1,Math.max(1,s.getLastColumn())).getDisplayValues()[0];if(current.length<headers.length)s.getRange(1,1,1,headers.length).setValues([headers]);}s.setFrozenRows(1);return s;}
 function validMonth_(m){return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m||''))}
-function month_(v){if(v instanceof Date)return Utilities.formatDate(v,Session.getScriptTimeZone(),'yyyy-MM');return String(v||'').slice(0,7)}
-function date_(v){if(v instanceof Date)return Utilities.formatDate(v,Session.getScriptTimeZone(),'yyyy-MM-dd');return String(v||'').slice(0,10)}
+const TZ_CACHE_={},FMT_CACHE_={};
+function fmtCached_(d,p){const k=p+d.getTime();if(!FMT_CACHE_[k]){TZ_CACHE_.z=TZ_CACHE_.z||Session.getScriptTimeZone();FMT_CACHE_[k]=Utilities.formatDate(d,TZ_CACHE_.z,p);}return FMT_CACHE_[k];}
+function month_(v){if(v instanceof Date)return fmtCached_(v,'yyyy-MM');return String(v||'').slice(0,7)}
+function date_(v){if(v instanceof Date)return fmtCached_(v,'yyyy-MM-dd');return String(v||'').slice(0,10)}
 function out_(x){return ContentService.createTextOutput(JSON.stringify(x)).setMimeType(ContentService.MimeType.JSON)}
 function denied_(){return {status:'error',message:'Không có quyền Admin.'}}

@@ -49,12 +49,9 @@ async function ensure(months) {
     if (j.status !== 'success') { if (j.code === 'NO_SUB') { signOut(true); } throw Error(j.message || 'Không tải được lịch'); }
     Object.assign(S.cache, j.schedule); Object.assign(S.cal, j.calendarDays || {}); S.shifts = j.shifts || S.shifts;
   } else if (S.mode === 'other') {
-    for (const m of need) {
-      const j = await (await fetch(API + '?action=schedule_get&month=' + encodeURIComponent(m))).json();
-      if (j.status !== 'success') throw Error(j.message || 'Không tải được lịch');
-      const e = (j.employees || []).find(x => String(x.maChamCong || x.id || x.name) === S.other.key);
-      S.cache[m] = e ? e.shifts || {} : {}; Object.assign(S.cal, j.calendarDays || {}); S.shifts = j.shifts || S.shifts;
-    }
+    const j = await (await fetch(API + '?action=schedule_person&months=' + need.join(',') + '&key=' + encodeURIComponent(S.other.key))).json();
+    if (j.status !== 'success') throw Error(j.message || 'Không tải được lịch');
+    Object.assign(S.cache, j.schedule); Object.assign(S.cal, j.calendarDays || {}); S.shifts = j.shifts || S.shifts;
   }
 }
 async function loadAround() {
@@ -166,9 +163,13 @@ function settingsHtml() {
 function otherHtml(list) {
   return `<h3>Xem lịch người khác</h3><input id="srch" placeholder="Gõ tên hoặc mã nhân viên" autocomplete="off"><div id="srRes">${list || '<p style="color:var(--mut);font-size:14px">Gõ ít nhất 2 ký tự.</p>'}</div><button class="btn alt" data-act="close">Đóng</button>`;
 }
+const peopleReq = {};
+function loadPeople(m) {
+  return peopleReq[m] || (peopleReq[m] = fetch(API + '?action=schedule_people&month=' + m).then(r => r.json()).then(j => { if (j.status !== 'success') throw Error(j.message); S.pub[m] = j.employees; }).catch(e => { delete peopleReq[m]; throw e; }));
+}
 async function searchPeople(q) {
   const m = mkey(S.view.y, S.view.m);
-  if (!S.pub[m]) { $('srRes').innerHTML = '<p style="color:var(--mut)">Đang tải danh sách…</p>'; try { const j = await (await fetch(API + '?action=schedule_get&month=' + encodeURIComponent(m))).json(); S.pub[m] = j.employees || []; } catch (e) { $('srRes').innerHTML = '<p class="err">Không tải được danh sách.</p>'; return; } }
+  if (!S.pub[m]) { $('srRes').innerHTML = '<p style="color:var(--mut)">Đang tải danh sách…</p>'; try { await loadPeople(m); } catch (e) { $('srRes').innerHTML = '<p class="err">Không tải được danh sách.</p>'; return; } q = $('srch') ? $('srch').value : q; }
   const nk = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase(), k = nk(q).trim();
   if (k.length < 2) { $('srRes').innerHTML = '<p style="color:var(--mut);font-size:14px">Gõ ít nhất 2 ký tự.</p>'; return; }
   const hit = S.pub[m].filter(e => nk([e.name, e.id, e.maChamCong].join(' ')).includes(k)).slice(0, 30);
@@ -217,7 +218,7 @@ function bind() {
   $('gear').onclick = () => sheet(settingsHtml());
   $('banner').onclick = ev => { if (ev.target.closest('[data-act="changes"]')) sheet(changesHtml()); };
   $('grid').onclick = ev => { const b = ev.target.closest('[data-d]'); if (!b) return; S.sel = dstr(S.view.y, S.view.m, +b.dataset.d); render(0); };
-  $('meGo').onclick = register; $('otherBtn').onclick = () => { sheet(otherHtml()); const i = $('srch'); i.oninput = () => searchPeople(i.value); i.focus(); };
+  $('meGo').onclick = register; $('otherBtn').onclick = () => { sheet(otherHtml()); const i = $('srch'); i.oninput = () => searchPeople(i.value); i.focus(); loadPeople(mkey(S.view.y, S.view.m)).catch(() => { }); };
   $('sheet').onclick = async ev => {
     if (ev.target === $('sheet')) return closeSheet();
     const b = ev.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
@@ -231,7 +232,7 @@ function bind() {
     else if (a === 'push') enablePush();
     else if (a === 'out') signOut(false);
     else if (a === 'mine') { S.mode = 'me'; S.cache = {}; S.other = null; closeSheet(); await setView(TODAY.y, TODAY.m, 0, dstr(TODAY.y, TODAY.m, TODAY.d)); }
-    else if (a === 'other') { sheet(otherHtml()); const i = $('srch'); i.oninput = () => searchPeople(i.value); i.focus(); }
+    else if (a === 'other') { sheet(otherHtml()); const i = $('srch'); i.oninput = () => searchPeople(i.value); i.focus(); loadPeople(mkey(S.view.y, S.view.m)).catch(() => { }); }
     else if (a === 'pick') { S.mode = 'other'; S.other = { key: b.dataset.k, name: b.dataset.n }; S.cache = {}; closeSheet(); await setView(S.view.y, S.view.m, 0); }
   };
   $('sheet').onchange = async ev => { if (ev.target.id === 'pickDate' && ev.target.value) { const ds = ev.target.value; closeSheet(); await setView(+ds.slice(0, 4), +ds.slice(5, 7), 0, ds); } };

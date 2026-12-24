@@ -3,7 +3,7 @@
 (function(){
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const S={buf:null,sheets:[],parsed:{},catalog:[],saved:{},emps:[],symbols:{},legend:{},ym:null,submitted:false,mode:'dept'};
-const ok=(t)=>msg(t,false),bad=(t)=>msg(t,true);
+const ok=(t)=>msg(t,false),bad=(t)=>{if(window.LLVP)LLVP.hide();msg(t,true)};
 const skey=k=>LLV.strip(k);
 function ym(){const m=$('month').value;if(!/^\d{4}-\d{2}$/.test(m))throw Error('Chọn tháng.');return {y:+m.slice(0,4),m:+m.slice(5,7),s:m};}
 
@@ -42,12 +42,13 @@ async function parseSelected(){
   ok('Đang đọc '+names.length+' sheet…');await new Promise(r=>setTimeout(r,30));
   const wb=XLSX.read(S.buf,{type:'array',sheets:names});
   S.parsed={};const notes=[];
-  names.forEach(n=>{
-    const ws=wb.Sheets[n];if(!ws)return;
+  let done=0;for(const n of names){LLVP.show('Đang đọc sheet '+n.trim(),done++/names.length*100);await new Promise(r=>setTimeout(r,20));
+    const ws=wb.Sheets[n];if(!ws)continue;
     const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null,blankrows:true});
     const r=LLV.parseSheet(rows,t.y,t.m,S.parsed[n]&&S.parsed[n].override);
     if(r){r.rows=rows;S.parsed[n]=r;}else notes.push(n.trim());
-  });
+  }
+  LLVP.hide();
   if(!Object.keys(S.parsed).length)throw Error('Không nhận dạng được bảng lịch trong các sheet đã chọn (cần dòng tiêu đề có các ngày 1…31 và cột Họ tên).');
   renderColumns(notes);
   await loadCatalogAndMapping();
@@ -335,7 +336,16 @@ async function publishDraft(){
   }catch(e){bad(e.message)}
 }
 
+async function undoPublish(){
+  try{
+    if(!confirm('Khôi phục lịch tháng '+S.month+' về trước lần công bố gần nhất của bạn?'))return;
+    const j=await post(Object.assign({action:'publish_undo',month:S.month},AUTH()));
+    if(j.status!=='success')throw Error(j.message);await loadCtx(S.month);ok(j.message);
+  }catch(e){bad(e.message)}
+}
+
 function bindV31(){
+  const u=document.createElement('button');u.type='button';u.className='border rounded-lg px-4 py-2';u.textContent='↶ Hoàn tác công bố';u.onclick=undoPublish;$('publish').after(u);
   $('month').onchange=()=>goMonth($('month').value);
   $('mPrev').onclick=()=>goMonth(shiftMo(-1));$('mNext').onclick=()=>goMonth(shiftMo(1));
   $('gFilter').onchange=()=>{S.filter.g=$('gFilter').value;renderGrid()};
