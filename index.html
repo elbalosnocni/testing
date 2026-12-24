@@ -37,6 +37,8 @@ input{font:inherit;padding:11px 12px;border:1px solid #cbd5e1;border-radius:12px
 .mg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.mg button{padding:12px 0;border-radius:12px;background:var(--bg);font-weight:600}.mg button.cur{background:var(--ink);color:#fff}.mg button.now{outline:2px solid var(--blue)}
 .row{display:flex;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid var(--line);width:100%;text-align:left;font-size:15px}.row small{color:var(--mut);display:block}
 .li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}.li.new{background:#fffbeb}.li small{color:var(--mut)}
+#dow,#grid{grid-template-columns:repeat(7,minmax(0,1fr))}.d{min-width:0;overflow:hidden}.chip{padding:1px 2px;font-size:clamp(9px,3vw,13px)}.tm{white-space:normal;font-size:clamp(8px,2.4vw,10px);line-height:1.1}
+@media(max-width:420px){#grid{gap:2px}#dow{padding:0 4px}}
 </style></head><body><div class="app">
 <div class="top"><div><b id="who">Lịch làm việc</b><small id="sub"></small></div><div class="sp"></div><button class="ic" id="gear" aria-label="Cài đặt">⚙</button></div>
 <div id="banner"></div>
@@ -45,4 +47,4 @@ input{font:inherit;padding:11px 12px;border:1px solid #cbd5e1;border-radius:12px
 <div id="calSec" style="display:none"><div id="dow"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div><div id="calWrap"><div id="grid"></div></div><div id="status"></div><div id="chips"></div><div id="detail"></div></div>
 </div><div id="sheet" class="sheet hidden"><div class="in" id="sheetBody"></div></div>
 <script>const API='https://script.google.com/macros/s/AKfycbzn4ymnmgcmSqrFS3wX0pmYmclCA31G4QCVw290QnrbHJfN0K71xvUOtsPskHLmxP9R/exec';</script><script src="llv-progress.js?v=4"></script>
-<script src="llv-cal.js?v=4"></script></body></html>
+<script src="llv-cal.js?v=5"></script></body></html>

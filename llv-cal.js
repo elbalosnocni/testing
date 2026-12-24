@@ -92,7 +92,7 @@ function render(dir) {
   let h = '';
   cells.forEach((d, i) => {
     if (!d) { h += '<div class="d blank"></div>'; return; }
-    const ds = dstr(y, m, d), code = data[ds] || '', cal = S.cal[ds], hol = cal && (cal.type === 'LEGAL_HOLIDAY' || cal.type === 'COMPANY_OFF'), s = code ? shiftOf(code) : null;
+    const ds = dstr(y, m, d), code = data[ds] || '', cal = S.cal[ds], hol = cal && cal.type !== 'NORMAL', s = code ? shiftOf(code) : null;
     h += `<button class="d${i % 7 === 6 ? ' we' : ''}${isToday(y, m, d) ? ' today' : ''}${S.sel === ds ? ' sel' : ''}${hol ? ' hol' : ''}" data-d="${d}"><span class="n">${d}</span>${code ? chipHtml(code) : ''}${s && isWork(s) ? `<span class="tm">${shortT(s.start)}–${shortT(s.end)}</span>` : ''}${hol ? `<span class="lab">${E(HOL[cal.type])}</span>` : ''}${ch.has(ds) ? '<span class="dot"></span>' : ''}</button>`;
   });
   const g = $('grid'); g.innerHTML = h; g.className = dir ? (dir > 0 ? 'inR' : 'inL') : '';
@@ -110,7 +110,7 @@ function renderDetail() {
   let h = `<h3>${wd}, ${pad(d)}/${pad(m)}/${y}${isToday(y, m, d) ? ' · Hôm nay' : ''}</h3>`;
   if (!code) h += '<div class="big" style="color:var(--mut)">Chưa có ca trong lịch</div>';
   else h += `<div class="big">${chipHtml(code)}<div><b>${E(s ? s.name : code)}</b>${s && isWork(s) ? `<div style="font-size:13px;color:var(--mut)">${E(s.start)} – ${E(s.end)} · ${Math.round(hours(s) * 10) / 10} giờ</div>` : ''}</div></div>`;
-  if (cal && cal.type !== 'NORMAL' && cal.type !== 'WEEKLY_OFF') h += `<div class="note">${E(HOL[cal.type] || '')}${cal.name ? ': ' + E(cal.name) : ''}</div>`;
+  if (cal && cal.type !== 'NORMAL') h += `<div class="note">${E(HOL[cal.type] || '')}${cal.name ? ': ' + E(cal.name) : ''}</div>`;
   const hist = S.changes.filter(c => c.date === ds).slice(0, 3);
   if (hist.length) h += hist.map(c => `<div class="hist">Đã đổi: ${E(c.oldV || 'không có ca')} → <b>${E(c.newV || 'bỏ ca')}</b> (${E(new Date(c.time).toLocaleDateString('vi-VN'))})</div>`).join('');
   $('detail').innerHTML = h;
