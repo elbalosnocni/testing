@@ -287,7 +287,7 @@ function authUser_(ss,b){
 /** Cấp độ lên lịch hàng loạt mà tài khoản được dùng (cá nhân luôn có). */
 function scopeLevels_(scopes){const t={};(scopes||[]).forEach(s=>{if(s.values&&s.values.length)t[s.type]=1;});return {person:true,leader:!!(t.leader||t.section||t.dept),section:!!(t.section||t.dept),dept:!!t.dept};}
 function scopeSets_(scopes){const o={person:{},leader:{},section:{},dept:{}};(scopes||[]).forEach(s=>(s.values||[]).forEach(v=>{if(o[s.type])o[s.type][s.type==='person'?normCode_(v):nameKey_(v)]=1;}));return o;}
-function inScope_(sets,m){return !!((m.id&&sets.person[normCode_(m.id)])||(m.maChamCong&&sets.person[normCode_(m.maChamCong)])||(m.leader&&sets.leader[nameKey_(m.leader)])||(m.section&&sets.section[nameKey_(m.section)])||(m.dept&&sets.dept[nameKey_(m.dept)]));}
+function inScope_(sets,m){return !!((m.id&&sets.person[normCode_(m.id)])||(m.maChamCong&&sets.person[normCode_(m.maChamCong)])||['leader','section'].some(t=>m[t]&&(sets[t][nameKey_(m[t])]||sets[t][nameKey_((m.dept||'(chưa có phòng ban)')+' » '+m[t])]))||(m.dept&&sets.dept[nameKey_(m.dept)]));}
 function scopeMasterKeys_(master,scopes){const sets=scopeSets_(scopes),out={};master.forEach(m=>{if(inScope_(sets,m))out[empKey_(m)]=m;});return out;}
 function normScopes_(sc){const types=['dept','section','leader','person'],out=[];(Array.isArray(sc)?sc:[]).forEach(x=>{if(types.indexOf(x.type)<0)return;const vals=[...new Set((x.values||[]).map(v=>String(v).trim()).filter(Boolean))];if(vals.length)out.push({type:x.type,values:vals});});return out;}
 

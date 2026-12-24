@@ -6,12 +6,15 @@ const TYPE_LABEL={dept:'Phòng ban',section:'Bộ phận',leader:'Tổ trưởng
 function fillSelect(id,list,selected){
   const opt=(o,extra)=>`<option value="${esc(o.value)}" data-d="${esc(Object.keys(o.depts||{}).join('|'))}" ${selected.includes(o.value)?'selected':''}>${esc(o.value)} ${extra||'('+o.count+')'}</option>`;
   if(id==='scDept'){$(id).innerHTML=list.map(o=>opt(o)).join('');return;}
-  const groups={},multi=[],other=[];
-  list.forEach(o=>{const d=Object.keys(o.depts||{});if(d.length===1)(groups[d[0]]=groups[d[0]]||[]).push(o);else(d.length?multi:other).push(o);});
-  const group=(label,items,fn)=>items.length?`<optgroup label="${esc(label)}">${items.map(fn||(o=>opt(o))).join('')}</optgroup>`:'';
-  $(id).innerHTML=Object.keys(groups).sort((x,y)=>x.localeCompare(y,'vi')).map(d=>group(d,groups[d])).join('')
-    +group('⚠ Có ở nhiều phòng ban (chọn là cấp tất cả)',multi,o=>opt(o,'— '+Object.entries(o.depts).map(([d,n])=>d+' ('+n+')').join(', ')))
-    +group('Khác',other);
+  /* Tên có ở nhiều phòng ban được lưu dạng "Phòng » Bộ phận" để chỉ cấp đúng phòng đã chọn. */
+  const groups={},names=new Set(list.filter(o=>o.depts).map(o=>o.value));
+  list.forEach(o=>{
+    const ds=Object.entries(o.depts||{});
+    if(!ds.length){if(!names.has(o.value)&&!list.some(x=>Object.keys(x.depts||{}).some(d=>o.value===d+' » '+x.value)))(groups['Khác']=groups['Khác']||[]).push(opt(o));return;}
+    ds.forEach(([d,n])=>{const v=ds.length>1?d+' » '+o.value:o.value,on=selected.includes(v)||selected.includes(o.value)||selected.includes(d+' » '+o.value);
+      (groups[d]=groups[d]||[]).push(`<option value="${esc(v)}" data-d="${esc(d)}" ${on?'selected':''}>${esc(o.value)} (${n})</option>`);});
+  });
+  $(id).innerHTML=Object.keys(groups).sort((x,y)=>x.localeCompare(y,'vi')).map(d=>`<optgroup label="${esc(d)}">${groups[d].join('')}</optgroup>`).join('');
 }
 /* Ô lọc chỉ để xem, không cấp quyền; mục đã chọn vẫn được giữ khi bị ẩn. */
 function deptFilter(){
