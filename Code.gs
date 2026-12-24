@@ -40,6 +40,8 @@ function doPost(e) {
     const b=JSON.parse((e&&e.postData&&e.postData.contents)||'{}'), ss=ss_();
     if(/^admin_save_(shifts|calendar)$/.test(b.action))bumpVer_();
     switch(b.action){
+      case 'admin_missing': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminMissing_(ss,b));
+      case 'admin_remind': if(!isAdmin_(b.adminPassword))return out_(denied_());return out_(adminRemind_(ss,b));
       case 'publish_undo': return out_(publishUndo_(ss,b));
       case 'dept_login': {const dept=verifyDept_(ss,b.department,b.password);return out_(dept?{status:'success',department:dept}:{status:'error',message:'Sai bộ phận hoặc mật khẩu.'});}
       case 'admin_login': return out_(isAdmin_(b.adminPassword)?{status:'success'}:{status:'error',message:'Mật khẩu Admin không đúng.'});
@@ -720,3 +722,21 @@ function month_(v){if(v instanceof Date)return fmtCached_(v,'yyyy-MM');return St
 function date_(v){if(v instanceof Date)return fmtCached_(v,'yyyy-MM-dd');return String(v||'').slice(0,10)}
 function out_(x){return ContentService.createTextOutput(JSON.stringify(x)).setMimeType(ContentService.MimeType.JSON)}
 function denied_(){return {status:'error',message:'Không có quyền Admin.'}}
+
+function missingList_(ss,month){
+  const master=readMaster_(ss),have={};monthRows_(ss,month).forEach(r=>{if(r[7]&&r[8])[r[1],r[2]].forEach(c=>{if(normCode_(c))have[normCode_(c)]=1;});});
+  const acc=readAccounts_(ss).filter(a=>a.active).map(a=>({label:a.name||a.username,sets:scopeSets_(a.scopes)}));
+  return {total:master.length,master,missing:master.filter(m=>![m.id,m.maChamCong].some(c=>have[normCode_(c)])).map(m=>({key:empKey_(m),name:m.name,dept:m.dept,section:m.section,leader:m.leader,schedulers:acc.filter(a=>inScope_(a.sets,m)).map(a=>a.label)}))};
+}
+function adminMissing_(ss,b){if(!validMonth_(b.month))return {status:'error',message:'Tháng không hợp lệ.'};const r=missingList_(ss,b.month);return {status:'success',month:b.month,total:r.total,missing:r.missing};}
+/* Nhắc người chưa có lịch và tổ trưởng của họ (chỉ những ai đã đăng ký nhận thông báo). */
+function adminRemind_(ss,b){
+  if(!validMonth_(b.month))return {status:'error',message:'Tháng không hợp lệ.'};
+  if(!pushConfigured_())return {status:'error',message:'Chưa cấu hình thông báo đẩy. Hãy dùng nút Chép tin nhắn.'};
+  const r=missingList_(ss,b.month),want={};(b.keys||[]).forEach(k=>want[k]=1);
+  const keys={};r.missing.filter(e=>want[e.key]).forEach(e=>{keys[e.key]=1;r.master.filter(m=>e.leader&&nameKey_(m.name)===nameKey_(e.leader)).forEach(m=>keys[empKey_(m)]=1);});
+  const mo=b.month.slice(5)+'/'+b.month.slice(0,4),items=readSubs_(ss).filter(s=>s.active&&s.token&&keys[s.key]).map(s=>({sub:s,title:'Nhắc gửi lịch tháng '+mo,body:'Còn nhân viên chưa có lịch. Vui lòng gửi hoặc liên hệ người lên lịch.',url:'index.html?me=1&month='+b.month,tag:'llv-nhac-'+b.month}));
+  if(!items.length)return {status:'success',message:'Không ai trong nhóm này đăng ký nhận thông báo. Hãy dùng nút Chép tin nhắn.'};
+  const sent=sendPushBatch_(ss,items).sent;audit_(ss,'ADMIN','','NHẮC GỬI LỊCH',b.month+' / '+sent+' thiết bị');
+  return {status:'success',message:'Đã gửi tới '+sent+' thiết bị.'};
+}

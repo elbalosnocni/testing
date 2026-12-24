@@ -139,15 +139,10 @@ async function downloadTemplate(){
   try{
     const t=ym(),j=await post(Object.assign({action:'dept_employees',month:t.s},AUTH()));
     if(j.status!=='success')throw Error(j.message);
-    const nd=LLV.daysIn(t.y,t.m),dow=['CN','T2','T3','T4','T5','T6','T7'];
-    const head=['Mã NV','Mã chấm công','Họ tên','Chức vụ','Nhóm',...Array.from({length:nd},(_,i)=>i+1)];
-    const wk=['','','','','',...Array.from({length:nd},(_,i)=>dow[new Date(t.y,t.m-1,i+1).getDay()])];
-    const data=[[`LỊCH LÀM VIỆC ${LABEL().toUpperCase()} — THÁNG ${pad(t.m)}/${t.y} (điền MÃ CA CHUNG ở sheet MA_CA, để trống nếu không làm)`],[],wk,head];
-    (j.employees.length?j.employees:[{}]).forEach(e=>data.push([e.id||'',e.maChamCong||'',e.name||'',e.position||'',e.group||'']));
-    const ws=XLSX.utils.aoa_to_sheet(data);ws['!cols']=[{wch:10},{wch:13},{wch:28},{wch:16},{wch:12},...Array(nd).fill({wch:5})];ws['!freeze']={xSplit:3,ySplit:4};
-    const ref=XLSX.utils.aoa_to_sheet([['Mã ca','Tên ca','Bắt đầu','Kết thúc'],...j.shifts.map(s=>[s.code,s.name,s.start,s.end])]);ref['!cols']=[{wch:10},{wch:26},{wch:9},{wch:9}];
-    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'LICH');XLSX.utils.book_append_sheet(wb,ref,'MA_CA');
-    XLSX.writeFile(wb,`Mau_lich_${LABEL().replace(/\s+/g,'_')}_${t.s}.xlsx`);ok('Đã tạo mẫu với '+j.employees.length+' nhân viên của bộ phận.');
+    if(!window.ExcelJS)await new Promise((res,rej)=>{const c=document.createElement('script');c.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';c.onload=res;c.onerror=()=>rej(Error('Không tải được thư viện Excel.'));document.head.appendChild(c);});
+    const wb=LLV_TEMPLATE(ExcelJS,{label:LABEL(),y:t.y,m:t.m,employees:j.employees,shifts:j.shifts});
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));a.download=`Mau_lich_${LABEL().replace(/\s+/g,'_')}_${t.s}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    ok('Đã tạo mẫu với '+j.employees.length+' nhân viên của bộ phận.');
   }catch(e){bad(e.message)}
 }
 
