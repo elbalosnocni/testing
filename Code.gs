@@ -91,6 +91,8 @@ function getSchedule_(ss,month){
   const c=CacheService.getScriptCache(),k='sg:'+month+':'+(PropertiesService.getScriptProperties().getProperty('DATA_VER')||0),n=Number(c.get(k)||0);
   if(n){const keys=Array.from({length:n},(_,i)=>k+':'+i),p=c.getAll(keys);if(keys.every(x=>p[x]))return JSON.parse(keys.map(x=>p[x]).join(''));}
   const res=buildSchedule_(ss,month);
+  const rank=positionRanks_(ss),lead={};readMaster_(ss).forEach(m=>lead[normCode_(m.maChamCong||m.id)]=m.leader);
+  (res.employees||[]).forEach(e=>{e.rank=rank[nameKey_(e.position)]||999;e.leader=lead[normCode_(e.maChamCong||e.id)]||'';});
   try{const t=JSON.stringify(res),p={};let i=0;for(;i*30000<t.length;i++)p[k+':'+i]=t.substr(i*30000,30000);p[k]=String(i);c.putAll(p,300);}catch(e){}
   return res;
 }
@@ -529,7 +531,7 @@ function myChanges_(ss,b){
     const cut=Date.now()-45*864e5,v=s.getDataRange().getValues();
     for(let i=v.length-1;i>=1&&out.length<150;i--){
       const r=v[i];if(String(r[4])!==sub.key)continue;if(!(r[0] instanceof Date)||r[0].getTime()<cut)continue;
-      out.push({time:Utilities.formatDate(r[0],SCRIPT_TZ_(),"yyyy-MM-dd'T'HH:mm:ssXXX"),month:String(r[2]),date:String(r[8]||''),oldV:String(r[9]||''),newV:String(r[10]||''),batch:String(r[1])});
+      out.push({time:Utilities.formatDate(r[0],SCRIPT_TZ_(),"yyyy-MM-dd'T'HH:mm:ssXXX"),month:month_(r[2]),date:String(r[8]||''),oldV:String(r[9]||''),newV:String(r[10]||''),batch:String(r[1])});
     }
   }
   return {status:'success',employee:{name:sub.name,key:sub.key,id:sub.id,maChamCong:sub.maChamCong},changes:out,pushEnabled:!!sub.token,pushAvailable:pushConfigured_()};
